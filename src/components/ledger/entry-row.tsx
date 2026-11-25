@@ -6,25 +6,28 @@ interface EntryRowProps {
   amount: string;
   negative: boolean;
   note: string;
-  account: string;
+  account?: string;
   held?: boolean;
+  /** True while this entry is loaded into the entry bar for editing. */
+  editing?: boolean;
+  onEdit: () => void;
   onToggleHold: () => void;
   onRemove: () => void;
 }
 
-export function EntryRow({ amount, negative, note, account, held, onToggleHold, onRemove }: EntryRowProps) {
+export function EntryRow({ amount, negative, note, account, held, editing, onEdit, onToggleHold, onRemove }: EntryRowProps) {
   const amountColor = held ? colors.muted45 : negative ? colors.green : colors.ink;
   const noteColor = held ? colors.muted45 : colors.ink;
   const acctColor = held ? colors.muted35 : colors.muted40;
 
   return (
-    <View style={[styles.row, held && styles.rowHeld]}>
+    <Pressable onPress={onEdit} style={[styles.row, held && styles.rowHeld, editing && styles.rowEditing]}>
       <Text style={[styles.amount, { color: amountColor }, held && styles.amountHeld]}>{amount}</Text>
       <View style={styles.noteCol}>
         <Text style={[styles.note, { color: noteColor }, held && styles.noteHeld]} numberOfLines={2}>
           {note}
         </Text>
-        <Text style={[styles.account, { color: acctColor }]}>{account}</Text>
+        {account ? <Text style={[styles.account, { color: acctColor }]}>{account}</Text> : null}
       </View>
       <View style={styles.icons}>
         <Pressable onPress={onToggleHold} hitSlop={8} style={styles.iconBtn}>
@@ -34,7 +37,7 @@ export function EntryRow({ amount, negative, note, account, held, onToggleHold, 
           <Text style={[styles.icon, { color: 'rgba(28,26,23,.25)', fontSize: 15 }]}>×</Text>
         </Pressable>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -46,6 +49,12 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     borderBottomWidth: 1,
     borderBottomColor: colors.hairline,
+  },
+  rowEditing: {
+    backgroundColor: colors.fill,
+    marginHorizontal: -8,
+    paddingHorizontal: 8,
+    borderRadius: 8,
   },
   rowHeld: {
     paddingVertical: 9,

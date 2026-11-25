@@ -1,18 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
-import { monthKey } from './logic';
-import type { Account, AccountId, Entry, Store } from './types';
+import { currentMonthIndex, monthKey } from './logic';
+import type { Entry, MonthKey, Store } from './types';
 
-const STORAGE_KEY = 'ledger-store-v1';
+const STORAGE_KEY = 'ledger-store-v2';
+const LEGACY_STORAGE_KEY = 'ledger-store-v1';
 
-const DEFAULT_ACCOUNTS: Account[] = [
-  { id: 'checking', name: 'Checking' },
-  { id: 'cash', name: 'Cash' },
-  { id: 'card', name: 'Card' },
-];
-
-const DEFAULT_BUDGETS: Record<AccountId, number> = { checking: 2400, cash: 300, card: 900 };
+const DEFAULT_START = 3600;
 
 function seedStore(): Store {
   const now = new Date();
@@ -21,23 +16,23 @@ function seedStore(): Store {
   const prevM = m === 0 ? 11 : m - 1;
   const prevY = m === 0 ? y - 1 : y;
   return {
-    accounts: DEFAULT_ACCOUNTS,
-    defaultBudgets: DEFAULT_BUDGETS,
-    budgets: {},
+    version: 2,
+    startDefaults: [{ from: 0, amount: DEFAULT_START }],
+    starts: {},
     currency: '$',
     nextId: 9,
     entries: {
       [monthKey(y, m)]: [
-        { id: 1, amt: 62.4, note: 'Groceries — Saturday market', acct: 'cash' },
-        { id: 2, amt: 14, note: 'Coffee beans', acct: 'cash' },
-        { id: 3, amt: -1850, note: 'Paycheck', acct: 'checking' },
-        { id: 4, amt: 38.9, note: 'Train ticket', acct: 'card' },
-        { id: 5, amt: 120, note: 'Electricity bill', acct: 'checking' },
-        { id: 6, amt: 249, note: 'Conference ticket — reimbursable?', acct: 'card', ex: true },
+        { id: 1, amt: 62.4, note: 'Groceries — Saturday market' },
+        { id: 2, amt: 14, note: 'Coffee beans' },
+        { id: 3, amt: -1850, note: 'Paycheck' },
+        { id: 4, amt: 38.9, note: 'Train ticket' },
+        { id: 5, amt: 120, note: 'Electricity bill' },
+        { id: 6, amt: 249, note: 'Conference ticket — reimbursable?', ex: true },
       ],
       [monthKey(prevY, prevM)]: [
-        { id: 7, amt: 410.2, note: 'Rent share', acct: 'checking' },
-        { id: 8, amt: -1850, note: 'Paycheck', acct: 'checking' },
+        { id: 7, amt: 410.2, note: 'Rent share' },
+        { id: 8, amt: -1850, note: 'Paycheck' },
       ],
     },
   };
@@ -45,12 +40,35 @@ function seedStore(): Store {
 
 function emptyStore(): Store {
   return {
-    accounts: DEFAULT_ACCOUNTS,
-    defaultBudgets: DEFAULT_BUDGETS,
-    budgets: {},
+    version: 2,
+    startDefaults: [{ from: 0, amount: DEFAULT_START }],
+    starts: {},
     entries: {},
     currency: '$',
     nextId: 1,
+  };
+}
+
+/** v1 had several accounts, each with a budget. Fold them into one starting balance. */
+function migrateV1(old: any): Store {
+  const accounts: { id: string }[] = old.accounts ?? [];
+  const defaults: Record<string, number> = old.defaultBudgets ?? {};
+  const sumDefaults = accounts.reduce((t, a) => t + (Number(defaults[a.id]) || 0), 0);
+  const starts: Record<MonthKey, number> = {};
+  Object.entries((old.budgets ?? {}) as Record<string, Record<string, number>>).forEach(([key, perAcct]) => {
+    starts[key] = accounts.reduce((t, a) => t + (Number(perAcct?.[a.id] ?? defaults[a.id]) || 0), 0);
+  });
+  const entries: Record<MonthKey, Entry[]> = {};
+  Object.entries((old.entries ?? {}) as Record<string, any[]>).forEach(([key, list]) => {
+    entries[key] = (list ?? []).map((e) => ({ id: e.id, amt: e.amt, note: e.note, ...(e.ex ? { ex: true } : {}) }));
+  });
+  return {
+    version: 2,
+    startDefaults: [{ from: 0, amount: sumDefaults }],
+    starts,
+    entries,
+    currency: old.currency ?? '$',
+    nextId: old.nextId ?? 1,
   };
 }
 
@@ -60,15 +78,16 @@ interface StoreContextValue {
   addEntry: (y: number, m: number, entry: Omit<Entry, 'id'>) => void;
   toggleException: (y: number, m: number, id: number) => void;
   removeEntry: (y: number, m: number, id: number) => void;
-  setMonthBudget: (y: number, m: number, acctId: AccountId, value: number) => void;
-  setDefaultBudget: (acctId: AccountId, value: number) => void;
-  applyDefaultsToMonth: (y: number, m: number) => void;
-  addAccount: (name: string) => void;
-  renameAccount: (id: AccountId, name: string) => void;
-  toggleArchiveAccount: (id: AccountId) => void;
-  moveAccount: (id: AccountId, dir: -1 | 1) => void;
-  deleteAccount: (id: AccountId) => boolean;
+  /** Change an existing entry's amount, description or follow-up flag. */
+  updateEntry: (y: number, m: number, id: number, patch: Partial<Omit<Entry, 'id'>>) => void;
+  /** Change the starting balance for one month only. */
+  setMonthStart: (y: number, m: number, value: number) => void;
+  /** Drop a month's own starting balance so it follows the default again. */
+  clearMonthStart: (y: number, m: number) => void;
+  /** Change the default starting balance from the current month onward. Earlier months keep theirs. */
+  setDefaultStart: (value: number) => void;
   setCurrency: (symbol: string) => void;
+  setHideFollowUps: (hide: boolean) => void;
   resetAll: () => void;
 }
 
@@ -83,7 +102,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     (async () => {
       try {
         const raw = await AsyncStorage.getItem(STORAGE_KEY);
-        if (raw) setStore(JSON.parse(raw));
+        if (raw) {
+          setStore(JSON.parse(raw));
+        } else {
+          const legacy = await AsyncStorage.getItem(LEGACY_STORAGE_KEY);
+          if (legacy) setStore(migrateV1(JSON.parse(legacy)));
+        }
       } finally {
         loadedRef.current = true;
         setHydrated(true);
@@ -126,80 +150,45 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     [patchEntries],
   );
 
-  const setMonthBudget = useCallback((y: number, m: number, acctId: AccountId, value: number) => {
-    setStore((s) => {
-      const key = monthKey(y, m);
-      return { ...s, budgets: { ...s.budgets, [key]: { ...(s.budgets[key] ?? {}), [acctId]: value } } };
-    });
-  }, []);
-
-  const setDefaultBudget = useCallback((acctId: AccountId, value: number) => {
-    setStore((s) => ({ ...s, defaultBudgets: { ...s.defaultBudgets, [acctId]: value } }));
-  }, []);
-
-  const applyDefaultsToMonth = useCallback((y: number, m: number) => {
-    setStore((s) => {
-      const key = monthKey(y, m);
-      const next: Record<AccountId, number> = {};
-      s.accounts.forEach((a) => {
-        next[a.id] = Number(s.defaultBudgets[a.id]) || 0;
-      });
-      return { ...s, budgets: { ...s.budgets, [key]: next } };
-    });
-  }, []);
-
-  const addAccount = useCallback((name: string) => {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    setStore((s) => {
-      const id = `${trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36)}`;
-      return {
-        ...s,
-        accounts: [...s.accounts, { id, name: trimmed }],
-        defaultBudgets: { ...s.defaultBudgets, [id]: 0 },
-      };
-    });
-  }, []);
-
-  const renameAccount = useCallback((id: AccountId, name: string) => {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    setStore((s) => ({
-      ...s,
-      accounts: s.accounts.map((a) => (a.id === id ? { ...a, name: trimmed } : a)),
-    }));
-  }, []);
-
-  const toggleArchiveAccount = useCallback((id: AccountId) => {
-    setStore((s) => ({
-      ...s,
-      accounts: s.accounts.map((a) => (a.id === id ? { ...a, archived: !a.archived } : a)),
-    }));
-  }, []);
-
-  const moveAccount = useCallback((id: AccountId, dir: -1 | 1) => {
-    setStore((s) => {
-      const idx = s.accounts.findIndex((a) => a.id === id);
-      const target = idx + dir;
-      if (idx < 0 || target < 0 || target >= s.accounts.length) return s;
-      const accounts = s.accounts.slice();
-      [accounts[idx], accounts[target]] = [accounts[target], accounts[idx]];
-      return { ...s, accounts };
-    });
-  }, []);
-
-  const deleteAccount = useCallback(
-    (id: AccountId) => {
-      const hasEntries = Object.values(store.entries).some((list) => list.some((e) => e.acct === id));
-      if (hasEntries) return false;
-      setStore((s) => ({ ...s, accounts: s.accounts.filter((a) => a.id !== id) }));
-      return true;
-    },
-    [store.entries],
+  const updateEntry = useCallback(
+    (y: number, m: number, id: number, patch: Partial<Omit<Entry, 'id'>>) =>
+      patchEntries(y, m, (list) =>
+        list.map((e) => {
+          if (e.id !== id) return e;
+          const next = { ...e, ...patch };
+          if (!next.ex) delete next.ex;
+          return next;
+        }),
+      ),
+    [patchEntries],
   );
+
+  const setMonthStart = useCallback((y: number, m: number, value: number) => {
+    setStore((s) => ({ ...s, starts: { ...s.starts, [monthKey(y, m)]: value } }));
+  }, []);
+
+  const clearMonthStart = useCallback((y: number, m: number) => {
+    setStore((s) => {
+      const starts = { ...s.starts };
+      delete starts[monthKey(y, m)];
+      return { ...s, starts };
+    });
+  }, []);
+
+  const setDefaultStart = useCallback((value: number) => {
+    setStore((s) => {
+      const from = currentMonthIndex();
+      const kept = s.startDefaults.filter((step) => step.from < from);
+      return { ...s, startDefaults: [...kept, { from, amount: value }] };
+    });
+  }, []);
 
   const setCurrency = useCallback((symbol: string) => {
     setStore((s) => ({ ...s, currency: symbol }));
+  }, []);
+
+  const setHideFollowUps = useCallback((hide: boolean) => {
+    setStore((s) => ({ ...s, hideFollowUps: hide }));
   }, []);
 
   const resetAll = useCallback(() => {
@@ -213,15 +202,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       addEntry,
       toggleException,
       removeEntry,
-      setMonthBudget,
-      setDefaultBudget,
-      applyDefaultsToMonth,
-      addAccount,
-      renameAccount,
-      toggleArchiveAccount,
-      moveAccount,
-      deleteAccount,
+      updateEntry,
+      setMonthStart,
+      clearMonthStart,
+      setDefaultStart,
       setCurrency,
+      setHideFollowUps,
       resetAll,
     }),
     [
@@ -230,15 +216,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       addEntry,
       toggleException,
       removeEntry,
-      setMonthBudget,
-      setDefaultBudget,
-      applyDefaultsToMonth,
-      addAccount,
-      renameAccount,
-      toggleArchiveAccount,
-      moveAccount,
-      deleteAccount,
+      updateEntry,
+      setMonthStart,
+      clearMonthStart,
+      setDefaultStart,
       setCurrency,
+      setHideFollowUps,
       resetAll,
     ],
   );

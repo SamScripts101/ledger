@@ -1,13 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { AccountCard } from '@/components/ledger/account-card';
+import { BalanceCard } from '@/components/ledger/balance-card';
 import { EntryRow } from '@/components/ledger/entry-row';
 import { Header } from '@/components/ledger/header';
-import { accountName, budgetFor, entriesFor, fmt, MONTHS, parseAmount, totalMonthBudget } from '@/lib/logic';
+import { entriesFor, fmt, hasStartOverride, MONTHS, parseAmount, startFor } from '@/lib/logic';
 import { useStore } from '@/lib/store';
+import type { Entry } from '@/lib/types';
 import { colors, fonts } from '@/lib/theme';
-import type { AccountId } from '@/lib/types';
 
 interface LedgerScreenProps {
   y: number;
@@ -16,40 +16,68 @@ interface LedgerScreenProps {
 }
 
 export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
-  const { store, addEntry, toggleException, removeEntry, setMonthBudget } = useStore();
-  const liveAccounts = store.accounts.filter((a) => !a.archived);
+  const { store, addEntry, updateEntry, toggleException, removeEntry, setMonthStart, setHideFollowUps } = useStore();
+  const hideHeld = !!store.hideFollowUps;
 
-  const [acct, setAcct] = useState<'all' | AccountId>('all');
-  const [draftAccount, setDraftAccount] = useState<AccountId>(liveAccounts[0]?.id ?? 'checking');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [exception, setException] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
 
   const all = entriesFor(store, y, m);
-  const posted = all.filter((e) => !e.ex);
-  const shown = posted.filter((e) => acct === 'all' || e.acct === acct);
-  const exceptions = all.filter((e) => e.ex && (acct === 'all' || e.acct === acct));
+  const shown = all.filter((e) => !e.ex);
+  const exceptions = all.filter((e) => e.ex);
 
   const out = shown.filter((e) => e.amt > 0).reduce((a, e) => a + e.amt, 0);
   const inn = shown.filter((e) => e.amt < 0).reduce((a, e) => a - e.amt, 0);
   const net = out - inn;
-  const totalBudget = totalMonthBudget(store, y, m);
+  const start = startFor(store, y, m);
+  const left = start - net;
+  const available = start + inn;
+  const pct = available > 0 ? Math.max(0, Math.min(100, (out / available) * 100)) : out > 0 ? 100 : 0;
 
   const entryWord = shown.length === 1 ? '1 entry' : `${shown.length} entries`;
   const subtitle = exceptions.length ? `${entryWord} · ${exceptions.length} held` : entryWord;
 
-  function handleAdd() {
-    const amt = parseAmount(amount);
-    if (amt == null) return;
-    addEntry(y, m, { amt, note: note.trim() || '—', acct: draftAccount, ex: exception });
+  function clearDraft() {
     setAmount('');
     setNote('');
     setException(false);
+    setEditingId(null);
   }
 
-  function cycleAccount() {
-    const idx = liveAccounts.findIndex((a) => a.id === draftAccount);
-    setDraftAccount(liveAccounts[(idx + 1) % liveAccounts.length]?.id ?? draftAccount);
+  // Leave edit mode when switching months, or if the entry being edited is deleted.
+  useEffect(() => {
+    clearDraft();
+  }, [y, m]);
+  useEffect(() => {
+    if (editingId != null && !all.some((e) => e.id === editingId)) clearDraft();
+  }, [all, editingId]);
+
+  function handleAdd() {
+    const amt = parseAmount(amount);
+    if (amt == null) return;
+    const fields = { amt, note: note.trim() || '—', ex: exception };
+    if (editingId != null) updateEntry(y, m, editingId, fields);
+    else addEntry(y, m, fields);
+    clearDraft();
+  }
+
+  function toggleHeld() {
+    // Don't leave a hidden follow-up sitting in the entry bar.
+    if (!hideHeld && editingId != null && exceptions.some((e) => e.id === editingId)) clearDraft();
+    setHideFollowUps(!hideHeld);
+  }
+
+  function startEdit(e: Entry) {
+    if (editingId === e.id) {
+      clearDraft();
+      return;
+    }
+    setEditingId(e.id);
+    setAmount(e.amt.toFixed(2));
+    setNote(e.note === '—' ? '' : e.note);
+    setException(!!e.ex);
   }
 
   return (
@@ -61,48 +89,14 @@ export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
         onNext={() => onShiftMonth(1)}
       />
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.cardsRow}
-        style={styles.cardsScroll}>
-        <AccountCard
-          name="All accounts"
-          selected={acct === 'all'}
-          left={fmt(totalBudget - posted.reduce((t, e) => t + e.amt, 0), store.currency)}
-          leftNegative={totalBudget - posted.reduce((t, e) => t + e.amt, 0) < 0}
-          pct={totalBudget > 0 ? Math.max(0, Math.min(100, (posted.reduce((t, e) => t + e.amt, 0) / totalBudget) * 100)) : 0}
-          budgetDisplay={totalBudget.toFixed(0)}
-          editable={false}
-          onSelect={() => setAcct('all')}
-        />
-        {liveAccounts.map((a) => {
-          const bud = budgetFor(store, y, m, a.id);
-          const spent = posted.filter((e) => e.acct === a.id).reduce((t, e) => t + e.amt, 0);
-          const left = bud - spent;
-          const pct = bud > 0 ? Math.max(0, Math.min(100, (spent / bud) * 100)) : 0;
-          return (
-            <AccountCard
-              key={a.id}
-              name={a.name}
-              selected={acct === a.id}
-              left={fmt(left, store.currency)}
-              leftNegative={left < 0}
-              pct={pct}
-              budgetDisplay={String(bud)}
-              editable
-              onSelect={() => {
-                setAcct(a.id);
-                setDraftAccount(a.id);
-              }}
-              onBudgetChange={(text) => {
-                const v = text.replace(/[^\d.]/g, '');
-                setMonthBudget(y, m, a.id, Number(v) || 0);
-              }}
-            />
-          );
-        })}
-      </ScrollView>
+      <BalanceCard
+        left={fmt(left, store.currency)}
+        leftNegative={left < 0}
+        pct={pct}
+        start={start}
+        custom={hasStartOverride(store, y, m)}
+        onStartChange={(v) => setMonthStart(y, m, v)}
+      />
 
       <View style={styles.colHeaderRow}>
         <Text style={styles.colHeaderAmount}>Amount</Text>
@@ -116,7 +110,8 @@ export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
             amount={fmt(e.amt, store.currency)}
             negative={e.amt < 0}
             note={e.note}
-            account={accountName(store, e.acct)}
+            editing={editingId === e.id}
+            onEdit={() => startEdit(e)}
             onToggleHold={() => toggleException(y, m, e.id)}
             onRemove={() => removeEntry(y, m, e.id)}
           />
@@ -124,28 +119,37 @@ export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
 
         {shown.length === 0 && (
           <View style={styles.empty}>
-            <Text style={styles.emptyText}>No entries in this account.{'\n'}Positive to spend, negative to add.</Text>
+            <Text style={styles.emptyText}>No entries this month.{'\n'}Positive to spend, negative to add.</Text>
           </View>
         )}
 
         {exceptions.length > 0 && (
-          <View style={styles.heldBlock}>
-            <View style={styles.heldHeaderRow}>
-              <Text style={styles.heldTitle}>{'⚑'} Held for follow-up</Text>
-              <Text style={styles.heldNote}>excluded from totals</Text>
+          <View style={[styles.heldBlock, hideHeld && styles.heldBlockCollapsed]}>
+            <View style={[styles.heldHeaderRow, hideHeld && styles.heldHeaderRowCollapsed]}>
+              <Text style={styles.heldTitle}>
+                {'⚑'} {hideHeld ? `${exceptions.length} held for follow-up` : 'Held for follow-up'}
+              </Text>
+              <View style={styles.heldHeaderRight}>
+                {!hideHeld && <Text style={styles.heldNote}>excluded from totals</Text>}
+                <Pressable onPress={toggleHeld} hitSlop={8} style={styles.heldToggle}>
+                  <Text style={styles.heldToggleText}>{hideHeld ? 'Show' : 'Hide'}</Text>
+                </Pressable>
+              </View>
             </View>
-            {exceptions.map((e) => (
-              <EntryRow
-                key={e.id}
-                held
-                amount={fmt(e.amt, store.currency)}
-                negative={e.amt < 0}
-                note={e.note}
-                account={accountName(store, e.acct)}
-                onToggleHold={() => toggleException(y, m, e.id)}
-                onRemove={() => removeEntry(y, m, e.id)}
-              />
-            ))}
+            {!hideHeld &&
+              exceptions.map((e) => (
+                <EntryRow
+                  key={e.id}
+                  held
+                  amount={fmt(e.amt, store.currency)}
+                  negative={e.amt < 0}
+                  note={e.note}
+                  editing={editingId === e.id}
+                  onEdit={() => startEdit(e)}
+                  onToggleHold={() => toggleException(y, m, e.id)}
+                  onRemove={() => removeEntry(y, m, e.id)}
+                />
+              ))}
           </View>
         )}
       </ScrollView>
@@ -170,19 +174,21 @@ export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
             style={[styles.field, styles.noteField]}
           />
           <Pressable onPress={handleAdd} style={styles.addBtn}>
-            <Text style={styles.addBtnGlyph}>+</Text>
+            <Text style={styles.addBtnGlyph}>{editingId != null ? '✓' : '+'}</Text>
           </Pressable>
         </View>
         <View style={styles.entryBarOptions}>
-          <Pressable onPress={cycleAccount} style={styles.chip}>
-            <Text style={styles.chipText}>{accountName(store, draftAccount)}</Text>
-          </Pressable>
           <Pressable
             onPress={() => setException((v) => !v)}
             style={[styles.chip, exception && styles.chipArmed]}>
             <Text style={[styles.chipText, exception && styles.chipTextArmed]}>{'⚑'} Exception</Text>
           </Pressable>
-          <Text style={styles.hint}>Enter to add</Text>
+          {editingId != null && (
+            <Pressable onPress={clearDraft} style={styles.chip}>
+              <Text style={styles.chipText}>Cancel</Text>
+            </Pressable>
+          )}
+          <Text style={styles.hint}>{editingId != null ? 'Editing · Enter to save' : 'Tap an entry to edit'}</Text>
         </View>
 
         <View style={styles.totalRow}>
@@ -205,14 +211,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.page,
-  },
-  cardsScroll: {
-    flexGrow: 0,
-  },
-  cardsRow: {
-    gap: 8,
-    paddingHorizontal: 20,
-    paddingBottom: 14,
   },
   colHeaderRow: {
     flexDirection: 'row',
@@ -267,8 +265,34 @@ const styles = StyleSheet.create({
   },
   heldHeaderRow: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 4,
+  },
+  heldBlockCollapsed: {
+    paddingBottom: 9,
+    paddingTop: 9,
+  },
+  heldHeaderRowCollapsed: {
+    marginBottom: 0,
+  },
+  heldHeaderRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  heldToggle: {
+    borderRadius: 6,
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+    backgroundColor: colors.fill,
+  },
+  heldToggleText: {
+    fontFamily: fonts.mono400,
+    fontSize: 9.5,
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+    color: colors.muted55,
   },
   heldTitle: {
     fontFamily: fonts.mono400,

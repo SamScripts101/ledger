@@ -1,4 +1,4 @@
-import type { AccountId, Entry, MonthKey, Store } from './types';
+import type { Entry, MonthKey, Store } from './types';
 
 export const MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -18,14 +18,44 @@ export function entriesFor(store: Store, y: number, m: number): Entry[] {
   return store.entries[monthKey(y, m)] ?? [];
 }
 
-export function budgetFor(store: Store, y: number, m: number, acctId: AccountId): number {
-  const perMonth = store.budgets[monthKey(y, m)]?.[acctId];
-  if (perMonth != null) return Number(perMonth) || 0;
-  return Number(store.defaultBudgets[acctId]) || 0;
+/** Months since year 0, so months compare and sort as plain numbers. */
+export function monthIndex(y: number, m: number): number {
+  return y * 12 + m;
 }
 
-export function accountName(store: Store, id: AccountId): string {
-  return store.accounts.find((a) => a.id === id)?.name ?? '—';
+export function currentMonthIndex(): number {
+  const now = new Date();
+  return monthIndex(now.getFullYear(), now.getMonth());
+}
+
+/** The default starting balance in effect for a month (before any per-month override). */
+export function defaultStartFor(store: Store, y: number, m: number): number {
+  const idx = monthIndex(y, m);
+  const steps = store.startDefaults;
+  if (!steps.length) return 0;
+  let amount = steps[0].amount;
+  for (const step of steps) {
+    if (step.from <= idx) amount = step.amount;
+    else break;
+  }
+  return Number(amount) || 0;
+}
+
+/** The current default, as shown and edited in Settings. */
+export function currentDefaultStart(store: Store): number {
+  const idx = currentMonthIndex();
+  return defaultStartFor(store, Math.floor(idx / 12), idx % 12);
+}
+
+export function hasStartOverride(store: Store, y: number, m: number): boolean {
+  return store.starts[monthKey(y, m)] != null;
+}
+
+/** Starting balance for a month: per-month override, else the default in effect then. */
+export function startFor(store: Store, y: number, m: number): number {
+  const own = store.starts[monthKey(y, m)];
+  if (own != null) return Number(own) || 0;
+  return defaultStartFor(store, y, m);
 }
 
 export function fmt(n: number, currency: string): string {
@@ -57,14 +87,6 @@ export function monthStats(store: Store, y: number, m: number): MonthStats {
   return { out, inn, net: out - inn, count: all.length, exCount: all.filter((e) => e.ex).length };
 }
 
-export function totalDefaultBudget(store: Store): number {
-  return store.accounts.reduce((a, acct) => a + (Number(store.defaultBudgets[acct.id]) || 0), 0);
-}
-
-export function totalMonthBudget(store: Store, y: number, m: number): number {
-  return store.accounts.reduce((a, acct) => a + budgetFor(store, y, m, acct.id), 0);
-}
-
 export interface CsvOptions {
   scope: 'month' | 'year';
   y: number;
@@ -72,24 +94,43 @@ export interface CsvOptions {
   includeEx: boolean;
 }
 
+// Day-to-day amounts and follow-up amounts sit in separate columns, so each sums on its own in a spreadsheet.
+const CSV_HEAD = (cur: string) =>
+  ['Month', `Amount (${cur})`, `Follow-up (${cur})`, 'Description', 'Starting balance'].join(',');
+
+function csvRow(store: Store, y: number, mi: number, e: Entry): string {
+  const amt = e.amt.toFixed(2);
+  return [
+    `${SHORT[mi]} ${y}`,
+    e.ex ? '' : amt,
+    e.ex ? amt : '',
+    `"${e.note.replace(/"/g, '""')}"`,
+    startFor(store, y, mi).toFixed(2),
+  ].join(',');
+}
+
+/** A month's rows: day-to-day entries first, then follow-ups (when included). */
+function monthRows(store: Store, y: number, mi: number, includeEx: boolean): string[] {
+  const list = entriesFor(store, y, mi);
+  const posted = list.filter((e) => !e.ex);
+  const held = includeEx ? list.filter((e) => e.ex) : [];
+  return [...posted, ...held].map((e) => csvRow(store, y, mi, e));
+}
+
 export function buildCsv(store: Store, opts: CsvOptions): string {
-  const cur = store.currency;
-  const head = ['Month', `Amount (${cur})`, 'Description', 'Account', 'Account budget', 'Status'];
-  const lines = [head.join(',')];
+  const lines = [CSV_HEAD(store.currency)];
   const months = opts.scope === 'year' ? MONTHS.map((_, i) => i) : [opts.m];
-  months.forEach((mi) => {
-    entriesFor(store, opts.y, mi).forEach((e) => {
-      if (e.ex && !opts.includeEx) return;
-      lines.push([
-        `${SHORT[mi]} ${opts.y}`,
-        e.amt.toFixed(2),
-        `"${e.note.replace(/"/g, '""')}"`,
-        accountName(store, e.acct),
-        budgetFor(store, opts.y, mi, e.acct).toFixed(2),
-        e.ex ? 'EXCEPTION — follow up' : 'Posted',
-      ].join(','));
-    });
-  });
+  months.forEach((mi) => lines.push(...monthRows(store, opts.y, mi, opts.includeEx)));
+  return lines.join('\n');
+}
+
+/** Every month that has entries, oldest first, follow-ups included. */
+export function buildCsvAll(store: Store): string {
+  const lines = [CSV_HEAD(store.currency)];
+  Object.keys(store.entries)
+    .map((key) => key.split('-').map(Number) as [number, number])
+    .sort((a, b) => monthIndex(a[0], a[1]) - monthIndex(b[0], b[1]))
+    .forEach(([y, mi]) => lines.push(...monthRows(store, y, mi, true)));
   return lines.join('\n');
 }
 

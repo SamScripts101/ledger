@@ -1,26 +1,27 @@
-export type AccountId = string;
-
-export interface Account {
-  id: AccountId;
-  name: string;
-  archived?: boolean;
-}
-
 export interface Entry {
   id: number;
-  amt: number;
+  amt: number; // POSITIVE = spent, NEGATIVE = money added
   note: string;
-  acct: AccountId;
-  ex?: boolean;
+  ex?: boolean; // true = exception, held for follow-up
 }
 
 export type MonthKey = string; // `${year}-${monthIndex}`
 
+/** A default starting balance that applies from month `from` (year * 12 + monthIndex) onward. */
+export interface BalanceStep {
+  from: number;
+  amount: number;
+}
+
 export interface Store {
-  accounts: Account[];
-  defaultBudgets: Record<AccountId, number>;
-  budgets: Record<MonthKey, Record<AccountId, number>>;
+  version: 2;
+  /** Default starting balance history, sorted by `from`. Changing the default adds a step at the current month. */
+  startDefaults: BalanceStep[];
+  /** Per-month overrides set from the Ledger's balance card. */
+  starts: Record<MonthKey, number>;
   entries: Record<MonthKey, Entry[]>;
   currency: string;
   nextId: number;
+  /** Collapse the Ledger's held-for-follow-up section. */
+  hideFollowUps?: boolean;
 }

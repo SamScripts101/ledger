@@ -1,10 +1,10 @@
 import { Feather } from '@expo/vector-icons';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { shareCsvFile } from '@/lib/export';
-import { accountName, MONTHS } from '@/lib/logic';
+import { buildCsvAll, currentDefaultStart, currentMonthIndex, hasStartOverride, MONTHS } from '@/lib/logic';
 import { useStore } from '@/lib/store';
 import { colors, fonts } from '@/lib/theme';
 
@@ -18,66 +18,29 @@ interface SettingsScreenProps {
 const CURRENCIES = ['$', '£', '€'];
 
 export function SettingsScreen({ visible, y, m, onClose }: SettingsScreenProps) {
-  const {
-    store,
-    setDefaultBudget,
-    applyDefaultsToMonth,
-    addAccount,
-    renameAccount,
-    toggleArchiveAccount,
-    moveAccount,
-    deleteAccount,
-    setCurrency,
-    resetAll,
-  } = useStore();
+  const { store, setDefaultStart, clearMonthStart, setCurrency, resetAll } = useStore();
   const insets = useSafeAreaInsets();
-  const [newAccountName, setNewAccountName] = useState('');
 
-  function handleDelete(id: string) {
-    const ok = deleteAccount(id);
-    if (!ok) {
-      Alert.alert(
-        'Has history',
-        `${accountName(store, id)} has entries, so it can't be deleted. Archive it instead to keep the history but hide it going forward?`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Archive', style: 'destructive', onPress: () => toggleArchiveAccount(id) },
-        ],
-      );
-    }
-  }
+  const defaultStart = currentDefaultStart(store);
+  const [draft, setDraft] = useState(String(defaultStart));
+  useEffect(() => {
+    if ((Number(draft) || 0) !== defaultStart) setDraft(String(defaultStart));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [defaultStart]);
+
+  const nowIdx = currentMonthIndex();
+  const thisMonthName = `${MONTHS[nowIdx % 12]} ${Math.floor(nowIdx / 12)}`;
+  const viewedHasOwn = hasStartOverride(store, y, m);
 
   function handleReset() {
-    Alert.alert('Reset all data', 'This deletes every entry, budget and account permanently. This cannot be undone.', [
+    Alert.alert('Reset all data', 'This deletes every entry and starting balance permanently. This cannot be undone.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Reset', style: 'destructive', onPress: resetAll },
     ]);
   }
 
   async function handleExportEverything() {
-    const cur = store.currency;
-    const head = ['Month', `Amount (${cur})`, 'Description', 'Account', 'Account budget', 'Status'];
-    const lines = [head.join(',')];
-    Object.keys(store.entries)
-      .sort()
-      .forEach((key) => {
-        const [yy, mm] = key.split('-').map(Number);
-        (store.entries[key] ?? []).forEach((e) => {
-          const bud = store.budgets[key]?.[e.acct] ?? store.defaultBudgets[e.acct] ?? 0;
-          lines.push(
-            [
-              `${MONTHS[mm].slice(0, 3)} ${yy}`,
-              e.amt.toFixed(2),
-              `"${e.note.replace(/"/g, '""')}"`,
-              accountName(store, e.acct),
-              Number(bud).toFixed(2),
-              e.ex ? 'EXCEPTION — follow up' : 'Posted',
-            ].join(','),
-          );
-        });
-      });
-    const csv = lines.join('\n');
-    await shareCsvFile(csv, 'ledger-everything.csv');
+    await shareCsvFile(buildCsvAll(store), 'ledger-everything.csv');
   }
 
   return (
@@ -92,76 +55,29 @@ export function SettingsScreen({ visible, y, m, onClose }: SettingsScreenProps) 
 
         <ScrollView contentContainerStyle={styles.scrollContent}>
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Default monthly budgets</Text>
-            {store.accounts.map((a) => (
-              <View key={a.id} style={styles.budgetRow}>
-                <Text style={styles.rowName}>{a.name}</Text>
-                <TextInput
-                  value={String(store.defaultBudgets[a.id] ?? 0)}
-                  onChangeText={(t) => setDefaultBudget(a.id, Number(t.replace(/[^\d.]/g, '')) || 0)}
-                  inputMode="decimal"
-                  style={styles.budgetField}
-                />
-              </View>
-            ))}
-            <Text style={styles.footnote}>
-              New months start from these. Tap a budget on the Ledger to change just that month.
-            </Text>
-            <Pressable onPress={() => applyDefaultsToMonth(y, m)} style={styles.textBtn}>
-              <Text style={styles.textBtnLabel}>Apply defaults to {MONTHS[m]} {y}</Text>
-            </Pressable>
-          </View>
-
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Accounts</Text>
-            {store.accounts.map((a, idx) => (
-              <View key={a.id} style={[styles.acctRow, a.archived && styles.acctRowArchived]}>
-                <TextInput
-                  value={a.name}
-                  onChangeText={(t) => renameAccount(a.id, t)}
-                  style={styles.acctNameField}
-                />
-                <View style={styles.acctActions}>
-                  <Pressable onPress={() => moveAccount(a.id, -1)} disabled={idx === 0} hitSlop={6}>
-                    <Feather name="chevron-up" size={16} color={idx === 0 ? colors.muted28 : colors.muted55} />
-                  </Pressable>
-                  <Pressable onPress={() => moveAccount(a.id, 1)} disabled={idx === store.accounts.length - 1} hitSlop={6}>
-                    <Feather
-                      name="chevron-down"
-                      size={16}
-                      color={idx === store.accounts.length - 1 ? colors.muted28 : colors.muted55}
-                    />
-                  </Pressable>
-                  <Pressable onPress={() => toggleArchiveAccount(a.id)} hitSlop={6}>
-                    <Feather name="archive" size={15} color={a.archived ? colors.ink : colors.muted55} />
-                  </Pressable>
-                  <Pressable onPress={() => handleDelete(a.id)} hitSlop={6}>
-                    <Feather name="trash-2" size={15} color={colors.muted55} />
-                  </Pressable>
-                </View>
-              </View>
-            ))}
-            <View style={styles.addAccountRow}>
+            <Text style={styles.cardTitle}>Monthly starting balance</Text>
+            <View style={styles.budgetRow}>
+              <Text style={styles.rowName}>Each month starts at</Text>
               <TextInput
-                value={newAccountName}
-                onChangeText={setNewAccountName}
-                placeholder="New account name"
-                placeholderTextColor="rgba(28,26,23,.32)"
-                style={styles.addAccountField}
-                onSubmitEditing={() => {
-                  addAccount(newAccountName);
-                  setNewAccountName('');
+                value={draft}
+                onChangeText={(t) => {
+                  const clean = t.replace(/[^\d.]/g, '');
+                  setDraft(clean);
+                  setDefaultStart(Number(clean) || 0);
                 }}
+                inputMode="decimal"
+                style={styles.budgetField}
               />
-              <Pressable
-                onPress={() => {
-                  addAccount(newAccountName);
-                  setNewAccountName('');
-                }}
-                style={styles.addAccountBtn}>
-                <Feather name="plus" size={16} color={colors.inkOnDark} />
-              </Pressable>
             </View>
+            <Text style={styles.footnote}>
+              Changes apply from {thisMonthName} onward. Earlier months keep the balance they started with. Tap the
+              starting balance on the Ledger to change just one month.
+            </Text>
+            {viewedHasOwn && (
+              <Pressable onPress={() => clearMonthStart(y, m)} style={styles.textBtn}>
+                <Text style={styles.textBtnLabel}>Use the default for {MONTHS[m]} {y}</Text>
+              </Pressable>
+            )}
           </View>
 
           <View style={styles.card}>
@@ -253,7 +169,7 @@ const styles = StyleSheet.create({
     fontFamily: fonts.mono500,
     fontSize: 15,
     textAlign: 'right',
-    minWidth: 60,
+    width: 110,
     borderBottomWidth: 1,
     borderStyle: 'dashed',
     borderBottomColor: colors.muted40,
@@ -275,53 +191,6 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sans500,
     color: colors.muted60,
     textDecorationLine: 'underline',
-  },
-  acctRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.hairline,
-  },
-  acctRowArchived: {
-    opacity: 0.45,
-  },
-  acctNameField: {
-    flex: 1,
-    fontSize: 14,
-    color: colors.ink,
-    paddingVertical: 2,
-  },
-  acctActions: {
-    flexDirection: 'row',
-    gap: 10,
-    alignItems: 'center',
-  },
-  addAccountRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 10,
-    alignItems: 'center',
-  },
-  addAccountField: {
-    flex: 1,
-    borderRadius: 9,
-    borderWidth: 1,
-    borderColor: colors.fieldBorder,
-    backgroundColor: colors.page,
-    paddingVertical: 9,
-    paddingHorizontal: 11,
-    fontSize: 13.5,
-    color: colors.ink,
-  },
-  addAccountBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: colors.ink,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   currencyRow: {
     flexDirection: 'row',

@@ -79,7 +79,7 @@ export function ShareScreen({ y, m, onShiftMonth, onOpenSettings }: ShareScreenP
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Spreadsheet export</Text>
           <Text style={styles.cardExplainer}>
-            Columns: date, amount, description, account, budget, status. Opens in Excel, Numbers or Sheets.
+            Columns: month, amount, follow-up, description, starting balance. Follow-ups get their own amount column so they total separately. Opens in Excel, Numbers or Sheets.
           </Text>
           <View style={styles.buttonCol}>
             <Pressable onPress={() => handleExport('month')} style={styles.primaryBtn}>
@@ -93,7 +93,7 @@ export function ShareScreen({ y, m, onShiftMonth, onOpenSettings }: ShareScreenP
             <View style={[styles.checkbox, includeEx && styles.checkboxChecked]}>
               {includeEx && <Feather name="check" size={11} color={colors.inkOnDark} />}
             </View>
-            <Text style={styles.checkboxLabel}>Include held exceptions as flagged rows</Text>
+            <Text style={styles.checkboxLabel}>Include follow-ups (in their own column)</Text>
           </Pressable>
         </View>
 
@@ -130,7 +130,7 @@ export function ShareScreen({ y, m, onShiftMonth, onOpenSettings }: ShareScreenP
           <Text style={styles.emailNote}>
             {sent
               ? `Sent to ${email} · csv attached`
-              : `Attaches the same .csv plus a plain-text total${includeEx ? ' and the held-exception list.' : '.'}`}
+              : `Attaches the same .csv plus a plain-text total${includeEx ? ' and the follow-ups.' : '.'}`}
           </Text>
         </View>
 
