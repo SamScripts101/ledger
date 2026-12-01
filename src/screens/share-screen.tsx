@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Header } from '@/components/ledger/header';
+import { SupportBanner } from '@/components/ledger/support-banner';
 import { shareCsvFile, writeCsvFile } from '@/lib/export';
 import { buildCsv, csvFilename, fmt, MONTHS, monthStats, SHORT } from '@/lib/logic';
 import { useStore } from '@/lib/store';
@@ -138,6 +139,8 @@ export function ShareScreen({ y, m, onShiftMonth, onOpenSettings }: ShareScreenP
           <Text style={styles.cardTitle}>Preview {'·'} first rows</Text>
           <Text style={styles.previewText}>{csvPreview}</Text>
         </View>
+
+        <SupportBanner />
       </ScrollView>
     </View>
   );
