@@ -18,7 +18,12 @@ interface SettingsScreenProps {
 const CURRENCIES = ['$', '£', '€'];
 
 export function SettingsScreen({ visible, y, m, onClose }: SettingsScreenProps) {
-  const { store, setDefaultStart, clearMonthStart, setCurrency, resetAll } = useStore();
+  const { store, setDefaultStart, clearMonthStart, setCurrency, setEmail, resetAll } = useStore();
+  const [emailDraft, setEmailDraft] = useState(store.email ?? '');
+  useEffect(() => {
+    setEmailDraft(store.email ?? '');
+  }, [store.email]);
+  const emailBad = emailDraft.trim() !== '' && !/.+@.+\..+/.test(emailDraft.trim());
   const insets = useSafeAreaInsets();
 
   const defaultStart = currentDefaultStart(store);
@@ -81,6 +86,28 @@ export function SettingsScreen({ visible, y, m, onClose }: SettingsScreenProps) 
           </View>
 
           <View style={styles.card}>
+            <Text style={styles.cardTitle}>Your email</Text>
+            <TextInput
+              value={emailDraft}
+              onChangeText={setEmailDraft}
+              onBlur={() => {
+                if (!emailBad) setEmail(emailDraft);
+              }}
+              onSubmitEditing={() => {
+                if (!emailBad) setEmail(emailDraft);
+              }}
+              placeholder="name@email.com"
+              placeholderTextColor={colors.muted28}
+              inputMode="email"
+              autoCapitalize="none"
+              style={[styles.emailField, emailBad && { borderColor: colors.red }]}
+            />
+            <Text style={styles.footnote}>
+              Optional. Fills in the To line for "Email me" on the Share tab. Saved only on this phone.
+            </Text>
+          </View>
+
+          <View style={styles.card}>
             <Text style={styles.cardTitle}>Currency</Text>
             <View style={styles.currencyRow}>
               {CURRENCIES.map((c) => (
@@ -96,6 +123,11 @@ export function SettingsScreen({ visible, y, m, onClose }: SettingsScreenProps) 
 
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Data</Text>
+            <Text style={styles.footnote}>
+              Your entries are saved only on this phone. There is no account or server, so nobody else can see them,
+              including the person who made this app. Deleting the app deletes your entries, so export a copy now and
+              then.
+            </Text>
             <Pressable onPress={handleExportEverything} style={[styles.secondaryBtn, { marginTop: 12 }]}>
               <Text style={styles.secondaryBtnText}>Export everything {'·'} .csv</Text>
             </Pressable>
@@ -175,6 +207,18 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.muted40,
     color: colors.ink,
     paddingVertical: 2,
+  },
+  emailField: {
+    marginTop: 10,
+    height: 42,
+    borderRadius: 9,
+    paddingHorizontal: 12,
+    fontSize: 15,
+    fontFamily: fonts.sans400,
+    color: colors.ink,
+    backgroundColor: colors.page,
+    borderWidth: 1,
+    borderColor: colors.fieldBorder,
   },
   footnote: {
     marginTop: 8,

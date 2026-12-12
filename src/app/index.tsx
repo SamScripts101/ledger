@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, StatusBar, StyleSheet, View } from 'react-native';
 
 import { TabBar, TabId } from '@/components/ledger/tab-bar';
+import { useStore } from '@/lib/store';
 import { colors } from '@/lib/theme';
 import { LedgerScreen } from '@/screens/ledger-screen';
+import { OnboardingScreen } from '@/screens/onboarding-screen';
 import { SettingsScreen } from '@/screens/settings-screen';
 import { ShareScreen } from '@/screens/share-screen';
 import { YearScreen } from '@/screens/year-screen';
@@ -14,6 +16,7 @@ export default function App() {
   const [y, setY] = useState(now.getFullYear());
   const [m, setM] = useState(now.getMonth());
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const { store, hydrated } = useStore();
 
   function shiftMonth(delta: number) {
     setM((prevM) => {
@@ -29,6 +32,17 @@ export default function App() {
       setY(nextY);
       return nextM;
     });
+  }
+
+  // Wait for saved data before deciding whether to show the welcome questions.
+  if (!hydrated) return <View style={styles.container} />;
+  if (!store.onboarded) {
+    return (
+      <View style={styles.container}>
+        <StatusBar barStyle="dark-content" />
+        <OnboardingScreen />
+      </View>
+    );
   }
 
   const content = (

@@ -7,36 +7,7 @@ import type { Entry, MonthKey, Store } from './types';
 const STORAGE_KEY = 'ledger-store-v2';
 const LEGACY_STORAGE_KEY = 'ledger-store-v1';
 
-const DEFAULT_START = 3600;
-
-function seedStore(): Store {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = now.getMonth();
-  const prevM = m === 0 ? 11 : m - 1;
-  const prevY = m === 0 ? y - 1 : y;
-  return {
-    version: 2,
-    startDefaults: [{ from: 0, amount: DEFAULT_START }],
-    starts: {},
-    currency: '$',
-    nextId: 9,
-    entries: {
-      [monthKey(y, m)]: [
-        { id: 1, amt: 62.4, note: 'Groceries — Saturday market' },
-        { id: 2, amt: 14, note: 'Coffee beans' },
-        { id: 3, amt: -1850, note: 'Paycheck' },
-        { id: 4, amt: 38.9, note: 'Train ticket' },
-        { id: 5, amt: 120, note: 'Electricity bill' },
-        { id: 6, amt: 249, note: 'Conference ticket — reimbursable?', ex: true },
-      ],
-      [monthKey(prevY, prevM)]: [
-        { id: 7, amt: 410.2, note: 'Rent share' },
-        { id: 8, amt: -1850, note: 'Paycheck' },
-      ],
-    },
-  };
-}
+const DEFAULT_START = 0;
 
 function emptyStore(): Store {
   return {
@@ -46,6 +17,7 @@ function emptyStore(): Store {
     entries: {},
     currency: '$',
     nextId: 1,
+    onboarded: false,
   };
 }
 
@@ -69,6 +41,7 @@ function migrateV1(old: any): Store {
     entries,
     currency: old.currency ?? '$',
     nextId: old.nextId ?? 1,
+    onboarded: true,
   };
 }
 
@@ -88,13 +61,17 @@ interface StoreContextValue {
   setDefaultStart: (value: number) => void;
   setCurrency: (symbol: string) => void;
   setHideFollowUps: (hide: boolean) => void;
+  /** Saved address for "Email me"; empty string clears it. */
+  setEmail: (email: string) => void;
+  /** Finish the welcome questions for a new user. */
+  completeOnboarding: (start: number, email?: string) => void;
   resetAll: () => void;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const [store, setStore] = useState<Store>(seedStore);
+  const [store, setStore] = useState<Store>(emptyStore);
   const [hydrated, setHydrated] = useState(false);
   const loadedRef = useRef(false);
 
@@ -103,7 +80,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       try {
         const raw = await AsyncStorage.getItem(STORAGE_KEY);
         if (raw) {
-          setStore(JSON.parse(raw));
+          const saved = JSON.parse(raw) as Store;
+          // Data saved before the welcome flow existed belongs to someone already using the app.
+          setStore({ ...saved, onboarded: saved.onboarded ?? true });
         } else {
           const legacy = await AsyncStorage.getItem(LEGACY_STORAGE_KEY);
           if (legacy) setStore(migrateV1(JSON.parse(legacy)));
@@ -191,6 +170,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setStore((s) => ({ ...s, hideFollowUps: hide }));
   }, []);
 
+  const setEmail = useCallback((email: string) => {
+    setStore((s) => {
+      const next = { ...s, email: email.trim() };
+      if (!next.email) delete next.email;
+      return next;
+    });
+  }, []);
+
+  const completeOnboarding = useCallback((start: number, email?: string) => {
+    setStore((s) => ({
+      ...s,
+      startDefaults: [{ from: 0, amount: start }],
+      ...(email?.trim() ? { email: email.trim() } : {}),
+      onboarded: true,
+    }));
+  }, []);
+
   const resetAll = useCallback(() => {
     setStore(emptyStore());
   }, []);
@@ -208,6 +204,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setDefaultStart,
       setCurrency,
       setHideFollowUps,
+      setEmail,
+      completeOnboarding,
       resetAll,
     }),
     [
@@ -222,6 +220,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setDefaultStart,
       setCurrency,
       setHideFollowUps,
+      setEmail,
+      completeOnboarding,
       resetAll,
     ],
   );

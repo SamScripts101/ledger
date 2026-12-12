@@ -24,4 +24,8 @@ export interface Store {
   nextId: number;
   /** Collapse the Ledger's held-for-follow-up section. */
   hideFollowUps?: boolean;
+  /** False until a new user finishes the welcome questions. Missing on older saved data, which counts as done. */
+  onboarded?: boolean;
+  /** Optional address for "Email me". Saved on this phone only. */
+  email?: string;
 }

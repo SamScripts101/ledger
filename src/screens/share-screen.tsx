@@ -1,7 +1,7 @@
 import { Feather } from '@expo/vector-icons';
 import * as MailComposer from 'expo-mail-composer';
 import { useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Header } from '@/components/ledger/header';
 import { SupportBanner } from '@/components/ledger/support-banner';
@@ -34,7 +34,7 @@ export function ShareScreen({ y, m, onShiftMonth, onOpenSettings }: ShareScreenP
   const { store } = useStore();
   const viaShareSheet = webCanShareFiles();
   const [includeEx, setIncludeEx] = useState(true);
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(store.email ?? '');
   const [range, setRange] = useState<'month' | 'year'>('month');
   const [sent, setSent] = useState(false);
   const [sending, setSending] = useState(false);
@@ -44,6 +44,22 @@ export function ShareScreen({ y, m, onShiftMonth, onOpenSettings }: ShareScreenP
   async function handleExport(scope: 'month' | 'year') {
     const csv = buildCsv(store, { scope, y, m, includeEx });
     await shareCsvFile(csv, csvFilename({ scope, y, m }));
+  }
+
+  /** Opens Mail addressed to the saved email, with the totals and the CSV rows in the body. */
+  function handleEmailMe() {
+    if (!store.email) return;
+    const csv = buildCsv(store, { scope: range, y, m, includeEx });
+    const stats = range === 'year' ? null : monthStats(store, y, m);
+    const label = range === 'year' ? String(y) : `${MONTHS[m]} ${y}`;
+    const totals = stats
+      ? `${label} summary\n\n${fmt(stats.net, store.currency)} net (${fmt(stats.out, store.currency)} out · ${fmt(stats.inn, store.currency)} in)`
+      : `${label} summary.`;
+    const body = `${totals}\n\nEntries (paste into a spreadsheet):\n\n${csv}`;
+    const subject = `Ledger summary — ${label}`;
+    Linking.openURL(
+      `mailto:${encodeURIComponent(store.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`,
+    ).catch(() => Alert.alert('Mail not available', 'No mail app could be opened on this device.'));
   }
 
   async function handleSendEmail() {
@@ -162,6 +178,22 @@ export function ShareScreen({ y, m, onShiftMonth, onOpenSettings }: ShareScreenP
                 ? `Sent to ${email} · csv attached`
                 : `Attaches the same .csv plus a plain-text total${includeEx ? ' and the follow-ups.' : '.'}`}
           </Text>
+          {viaShareSheet &&
+            (store.email ? (
+              <View style={styles.emailMeBlock}>
+                <Pressable onPress={handleEmailMe} style={styles.emailMeBtn}>
+                  <Text style={styles.emailMeLabel}>Email me</Text>
+                  <Text style={styles.emailMeAddr} numberOfLines={1}>
+                    {store.email}
+                  </Text>
+                </Pressable>
+                <Text style={styles.emailNote}>Opens Mail already addressed to you. The entries go in the message as text, not as a file.</Text>
+              </View>
+            ) : (
+              <Pressable onPress={onOpenSettings} style={styles.emailMeHint}>
+                <Text style={styles.emailMeHintText}>Save your email in Settings for a one-tap "Email me" button.</Text>
+              </Pressable>
+            ))}
         </View>
 
         <View style={styles.previewCard}>
@@ -301,6 +333,42 @@ const styles = StyleSheet.create({
     fontSize: 10,
     lineHeight: 16,
     color: colors.muted40,
+  },
+  emailMeBlock: {
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: colors.hairline,
+  },
+  emailMeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    height: 42,
+    paddingHorizontal: 14,
+    borderRadius: 11,
+    backgroundColor: colors.fill,
+  },
+  emailMeLabel: {
+    fontFamily: fonts.sans600,
+    fontSize: 14,
+    color: colors.ink,
+  },
+  emailMeAddr: {
+    flex: 1,
+    textAlign: 'right',
+    fontFamily: fonts.mono400,
+    fontSize: 11,
+    color: colors.muted55,
+  },
+  emailMeHint: {
+    marginTop: 10,
+  },
+  emailMeHintText: {
+    fontSize: 12.5,
+    color: colors.ink,
+    textDecorationLine: 'underline',
   },
   previewCard: {
     padding: 14,
