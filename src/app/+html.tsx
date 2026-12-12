@@ -22,6 +22,7 @@ export default function Root({ children }: PropsWithChildren) {
         <ScrollViewStyleReset />
 
         <style dangerouslySetInnerHTML={{ __html: rootStyles }} />
+        <script dangerouslySetInnerHTML={{ __html: registerServiceWorker }} />
       </head>
       <body>{children}</body>
     </html>
@@ -31,4 +32,21 @@ export default function Root({ children }: PropsWithChildren) {
 const rootStyles = `
   html, body, #root { height: 100%; background-color: #f7f5f0; }
   body { overscroll-behavior: none; }
+`;
+
+// Lets the app open with no internet once it has been loaded once.
+const registerServiceWorker = `
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').then(function () {
+        return navigator.serviceWorker.ready;
+      }).then(function (reg) {
+        var urls = performance.getEntriesByType('resource')
+          .map(function (e) { return e.name; })
+          .filter(function (u) { return u.indexOf(location.origin) === 0; });
+        urls.push(location.href);
+        if (reg.active) reg.active.postMessage({ type: 'cache-urls', urls: urls });
+      }).catch(function () {});
+    });
+  }
 `;
