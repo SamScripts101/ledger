@@ -23,10 +23,34 @@ export async function writeCsvFile(csv: string, filename: string): Promise<{ uri
   return { uri: file.uri };
 }
 
-/** Triggers the platform share sheet (native) or a browser download (web). */
+/**
+ * Web: opens the phone's share sheet with the CSV attached (Mail, Gmail, Messages, Files…).
+ * 'unsupported' means this browser can't share files, so the caller should fall back.
+ */
+export async function shareCsvOnWeb(
+  csv: string,
+  filename: string,
+  text?: string,
+  title?: string,
+): Promise<'shared' | 'cancelled' | 'unsupported'> {
+  const file = new File(['\uFEFF' + csv], filename, { type: 'text/csv' });
+  const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
+  if (!nav.share || !nav.canShare?.({ files: [file] })) return 'unsupported';
+  try {
+    await nav.share({ files: [file], title, text });
+    return 'shared';
+  } catch {
+    return 'cancelled';
+  }
+}
+
+/** Triggers the platform share sheet (native), or on web the share sheet when supported, else a download. */
 export async function shareCsvFile(csv: string, filename: string): Promise<void> {
   if (Platform.OS === 'web') {
-    downloadCsvOnWeb(csv, filename);
+    const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
+    const canShareFiles = !!nav.share && !!nav.canShare?.({ files: [new File([''], filename, { type: 'text/csv' })] });
+    if (canShareFiles) await shareCsvOnWeb(csv, filename);
+    else downloadCsvOnWeb(csv, filename);
     return;
   }
   const { uri } = await writeCsvFile(csv, filename);

@@ -5,7 +5,7 @@ import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, Vi
 
 import { Header } from '@/components/ledger/header';
 import { SupportBanner } from '@/components/ledger/support-banner';
-import { shareCsvFile, writeCsvFile } from '@/lib/export';
+import { shareCsvFile, shareCsvOnWeb, writeCsvFile } from '@/lib/export';
 import { buildCsv, csvFilename, fmt, MONTHS, monthStats, SHORT } from '@/lib/logic';
 import { useStore } from '@/lib/store';
 import { colors, fonts } from '@/lib/theme';
@@ -19,8 +19,20 @@ interface ShareScreenProps {
 
 const EMAIL_RE = /.+@.+\..+/;
 
+/** Home-screen web app on a phone: the share sheet attaches the CSV, and you pick the recipient in Mail. */
+function webCanShareFiles(): boolean {
+  if (Platform.OS !== 'web' || typeof navigator === 'undefined') return false;
+  const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
+  try {
+    return !!nav.share && !!nav.canShare?.({ files: [new File([''], 'x.csv', { type: 'text/csv' })] });
+  } catch {
+    return false;
+  }
+}
+
 export function ShareScreen({ y, m, onShiftMonth, onOpenSettings }: ShareScreenProps) {
   const { store } = useStore();
+  const viaShareSheet = webCanShareFiles();
   const [includeEx, setIncludeEx] = useState(true);
   const [email, setEmail] = useState('');
   const [range, setRange] = useState<'month' | 'year'>('month');
@@ -35,27 +47,38 @@ export function ShareScreen({ y, m, onShiftMonth, onOpenSettings }: ShareScreenP
   }
 
   async function handleSendEmail() {
-    if (!EMAIL_RE.test(email) || sending) return;
+    const ready = viaShareSheet || EMAIL_RE.test(email);
+    if (!ready || sending) return;
     setSending(true);
     try {
+      const csv = buildCsv(store, { scope: range, y, m, includeEx });
+      const filename = csvFilename({ scope: range, y, m });
+      const stats = range === 'year' ? null : monthStats(store, y, m);
+      const label = range === 'year' ? String(y) : `${MONTHS[m]} ${y}`;
+      const subject = `Ledger summary — ${label}`;
+      const totals = stats
+        ? `${label} summary\n\n${fmt(stats.net, store.currency)} net (${fmt(stats.out, store.currency)} out · ${fmt(stats.inn, store.currency)} in)`
+        : `${label} summary.`;
+
+      // Home-screen web app: the share sheet attaches the CSV. Pick Mail or Gmail, then send.
+      if (Platform.OS === 'web') {
+        const shared = await shareCsvOnWeb(csv, filename, `${totals}\n\nFull detail attached as CSV.`, subject);
+        if (shared === 'shared') setSent(true);
+        if (shared !== 'unsupported') return;
+      }
+
       const available = await MailComposer.isAvailableAsync();
       if (!available) {
         Alert.alert('Mail not set up', 'Add a mail account to this device to send from here.');
         return;
       }
-      const csv = buildCsv(store, { scope: range, y, m, includeEx });
-      const filename = csvFilename({ scope: range, y, m });
-      const stats = range === 'year' ? null : monthStats(store, y, m);
-      const label = range === 'year' ? String(y) : `${MONTHS[m]} ${y}`;
       const onWeb = Platform.OS === 'web';
-      const body = stats
-        ? `${label} summary\n\n${fmt(stats.net, store.currency)} net (${fmt(stats.out, store.currency)} out · ${fmt(stats.inn, store.currency)} in)\n\n${onWeb ? 'The matching CSV was downloaded separately — attach it here.' : 'Full detail attached as CSV.'}`
-        : `${label} summary.${onWeb ? ' The matching CSV was downloaded separately — attach it here.' : ' Attached as CSV.'}`;
+      const body = `${totals}\n\n${onWeb ? 'The matching CSV was downloaded separately — attach it here.' : 'Full detail attached as CSV.'}`;
       const { uri } = await writeCsvFile(csv, filename);
       if (onWeb) await shareCsvFile(csv, filename);
       const result = await MailComposer.composeAsync({
         recipients: [email],
-        subject: `Ledger summary — ${label}`,
+        subject,
         body,
         attachments: uri ? [uri] : undefined,
       });
@@ -100,18 +123,20 @@ export function ShareScreen({ y, m, onShiftMonth, onOpenSettings }: ShareScreenP
 
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Email summary</Text>
-          <TextInput
-            value={email}
-            onChangeText={(t) => {
-              setEmail(t);
-              setSent(false);
-            }}
-            placeholder="name@email.com"
-            placeholderTextColor="rgba(28,26,23,.32)"
-            inputMode="email"
-            autoCapitalize="none"
-            style={styles.emailField}
-          />
+          {!viaShareSheet && (
+            <TextInput
+              value={email}
+              onChangeText={(t) => {
+                setEmail(t);
+                setSent(false);
+              }}
+              placeholder="name@email.com"
+              placeholderTextColor="rgba(28,26,23,.32)"
+              inputMode="email"
+              autoCapitalize="none"
+              style={styles.emailField}
+            />
+          )}
           <View style={styles.emailRow}>
             <Pressable
               onPress={() => {
@@ -123,15 +148,19 @@ export function ShareScreen({ y, m, onShiftMonth, onOpenSettings }: ShareScreenP
             </Pressable>
             <Pressable
               onPress={handleSendEmail}
-              disabled={!EMAIL_RE.test(email) || sending}
-              style={[styles.sendBtn, { backgroundColor: sent ? colors.green : colors.ink, opacity: EMAIL_RE.test(email) ? 1 : 0.5 }]}>
-              <Text style={styles.sendBtnText}>{sent ? 'Sent ✓' : sending ? 'Sending…' : 'Send summary'}</Text>
+              disabled={!(viaShareSheet || EMAIL_RE.test(email)) || sending}
+              style={[styles.sendBtn, { backgroundColor: sent ? colors.green : colors.ink, opacity: viaShareSheet || EMAIL_RE.test(email) ? 1 : 0.5 }]}>
+              <Text style={styles.sendBtnText}>{sent ? (viaShareSheet ? 'Shared ✓' : 'Sent ✓') : sending ? 'Opening…' : viaShareSheet ? 'Email summary' : 'Send summary'}</Text>
             </Pressable>
           </View>
           <Text style={styles.emailNote}>
-            {sent
-              ? `Sent to ${email} · csv attached`
-              : `Attaches the same .csv plus a plain-text total${includeEx ? ' and the follow-ups.' : '.'}`}
+            {viaShareSheet
+              ? sent
+                ? 'Shared · csv attached'
+                : `Opens your share sheet with the .csv attached. Pick Mail or Gmail and add the recipient there.`
+              : sent
+                ? `Sent to ${email} · csv attached`
+                : `Attaches the same .csv plus a plain-text total${includeEx ? ' and the follow-ups.' : '.'}`}
           </Text>
         </View>
 
