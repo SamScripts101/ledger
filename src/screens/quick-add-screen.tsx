@@ -7,6 +7,13 @@ import { entriesFor, fmt, monthIndex, MONTHS, monthStats, startFor } from '@/lib
 import { useStore } from '@/lib/store';
 import { colors, fonts } from '@/lib/theme';
 
+/** Green while plenty is left, amber when it gets low, red near or past empty. */
+function budgetColor(pctLeft: number): string {
+  if (pctLeft > 50) return colors.green;
+  if (pctLeft > 20) return '#b9822a';
+  return colors.red;
+}
+
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'] as const;
 const MAX_WHOLE_DIGITS = 7;
 
@@ -57,6 +64,10 @@ export function QuickAddScreen({ onOpenLedger }: QuickAddScreenProps) {
 
   const stats = monthStats(store, y, m);
   const left = startFor(store, y, m) - stats.net;
+  // Share of this month's money still available (starting balance plus money in).
+  const available = startFor(store, y, m) + stats.inn;
+  const pctLeft = available > 0 ? Math.max(0, Math.min(100, (left / available) * 100)) : 0;
+  const meterColor = budgetColor(pctLeft);
 
   // Recent descriptions across all months, newest first, for one-tap reuse.
   const recent = useMemo(() => {
@@ -146,6 +157,13 @@ export function QuickAddScreen({ onOpenLedger }: QuickAddScreenProps) {
         </Pressable>
       </View>
 
+      <View style={styles.meter} accessibilityLabel={`${Math.round(pctLeft)} percent of budget left`}>
+        <View style={styles.meterTrack}>
+          <View style={[styles.meterFill, { width: `${pctLeft}%`, backgroundColor: meterColor }]} />
+        </View>
+        <Text style={[styles.meterPct, { color: meterColor }]}>{Math.round(pctLeft)}% left</Text>
+      </View>
+
       {step === 'amount' ? (
         <View style={styles.body}>
           <View style={styles.amountArea}>
@@ -226,7 +244,7 @@ export function QuickAddScreen({ onOpenLedger }: QuickAddScreenProps) {
       )}
 
       {/* Always mounted so the Next tap can open the keyboard; shown only on the description step. */}
-      <View style={[step === 'note' ? styles.noteFieldWrap : styles.noteFieldHidden, { top: insets.top + 146 }]} pointerEvents={step === 'note' ? 'auto' : 'none'}>
+      <View style={[step === 'note' ? styles.noteFieldWrap : styles.noteFieldHidden, { top: insets.top + 172 }]} pointerEvents={step === 'note' ? 'auto' : 'none'}>
         <TextInput
           ref={noteRef}
           value={note}
@@ -240,7 +258,7 @@ export function QuickAddScreen({ onOpenLedger }: QuickAddScreenProps) {
       </View>
 
       {saved && (
-        <View style={[styles.toast, { top: insets.top + 58 }]}>
+        <View style={[styles.toast, { top: insets.top + 84 }]}>
           <Feather name="check" size={15} color={colors.greenLight} />
           <Text style={styles.toastText} numberOfLines={1}>
             {saved.label}
@@ -274,6 +292,29 @@ const styles = StyleSheet.create({
     fontFamily: fonts.mono500,
     fontSize: 15,
     color: colors.ink,
+  },
+  meter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 12,
+  },
+  meterTrack: {
+    flex: 1,
+    height: 8,
+    borderRadius: 4,
+    overflow: 'hidden',
+    backgroundColor: colors.fill,
+  },
+  meterFill: {
+    height: 8,
+    borderRadius: 4,
+  },
+  meterPct: {
+    minWidth: 62,
+    textAlign: 'right',
+    fontFamily: fonts.mono500,
+    fontSize: 13,
   },
   ledgerBtn: {
     flexDirection: 'row',
