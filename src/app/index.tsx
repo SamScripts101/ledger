@@ -6,13 +6,14 @@ import { useStore } from '@/lib/store';
 import { colors } from '@/lib/theme';
 import { LedgerScreen } from '@/screens/ledger-screen';
 import { OnboardingScreen } from '@/screens/onboarding-screen';
+import { QuickAddScreen } from '@/screens/quick-add-screen';
 import { SettingsScreen } from '@/screens/settings-screen';
 import { ShareScreen } from '@/screens/share-screen';
 import { YearScreen } from '@/screens/year-screen';
 
 export default function App() {
   const now = new Date();
-  const [tab, setTab] = useState<TabId>('ledger');
+  const [tab, setTab] = useState<TabId>('add');
   const [y, setY] = useState(now.getFullYear());
   const [m, setM] = useState(now.getMonth());
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -49,6 +50,15 @@ export default function App() {
     <>
       <StatusBar barStyle="dark-content" />
 
+      {tab === 'add' && (
+        <QuickAddScreen
+          onOpenLedger={() => {
+            setY(now.getFullYear());
+            setM(now.getMonth());
+            setTab('ledger');
+          }}
+        />
+      )}
       {tab === 'ledger' && <LedgerScreen y={y} m={m} onShiftMonth={shiftMonth} />}
       {tab === 'year' && (
         <YearScreen

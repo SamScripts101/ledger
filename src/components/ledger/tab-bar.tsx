@@ -4,9 +4,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { colors, fonts } from '@/lib/theme';
 
-export type TabId = 'ledger' | 'year' | 'share';
+export type TabId = 'add' | 'ledger' | 'year' | 'share';
 
 const TABS: { id: TabId; name: string; icon: keyof typeof Feather.glyphMap }[] = [
+  { id: 'add', name: 'Add', icon: 'plus-circle' },
   { id: 'ledger', name: 'Ledger', icon: 'list' },
   { id: 'year', name: 'Year', icon: 'grid' },
   { id: 'share', name: 'Share', icon: 'upload' },
