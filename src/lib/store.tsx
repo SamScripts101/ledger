@@ -172,9 +172,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const setEmail = useCallback((email: string) => {
     setStore((s) => {
-      const next = { ...s, email: email.trim() };
-      if (!next.email) delete next.email;
-      return next;
+      const { email: _old, ...rest } = s;
+      const clean = email.trim();
+      return clean ? { ...rest, email: clean } : rest;
     });
   }, []);
 
