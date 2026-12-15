@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { shareCsvFile } from '@/lib/export';
 import { buildCsvAll, currentDefaultStart, currentMonthIndex, hasStartOverride, MONTHS } from '@/lib/logic';
 import { ImportCard } from '@/components/ledger/import-card';
+import { PayMethodsCard } from '@/components/ledger/pay-methods-card';
 import { useStore } from '@/lib/store';
 import { colors, fonts } from '@/lib/theme';
 
@@ -85,6 +86,8 @@ export function SettingsScreen({ visible, y, m, onClose }: SettingsScreenProps) 
               </Pressable>
             )}
           </View>
+
+          <PayMethodsCard />
 
           <ImportCard y={y} m={m} />
 

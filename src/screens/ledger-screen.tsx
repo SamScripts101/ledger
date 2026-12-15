@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { BalanceCard } from '@/components/ledger/balance-card';
+import { payColor, PayTag } from '@/components/ledger/pay-picker';
 import { EntryRow } from '@/components/ledger/entry-row';
 import { Header } from '@/components/ledger/header';
 import { entriesFor, fmt, hasStartOverride, MONTHS, parseAmount, startFor } from '@/lib/logic';
@@ -16,13 +17,15 @@ interface LedgerScreenProps {
 }
 
 export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
-  const { store, addEntry, updateEntry, toggleException, removeEntry, setMonthStart, setHideFollowUps } = useStore();
+  const { store, addEntry, updateEntry, toggleException, removeEntry, setMonthStart, setHideFollowUps, setLastPay } = useStore();
   const hideHeld = !!store.hideFollowUps;
 
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [exception, setException] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [pay, setPay] = useState<string | undefined>(store.lastPay);
+  const methods = store.payMethods ?? [];
 
   const all = entriesFor(store, y, m);
   const shown = all.filter((e) => !e.ex);
@@ -44,6 +47,7 @@ export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
     setNote('');
     setException(false);
     setEditingId(null);
+    setPay(store.lastPay);
   }
 
   // Leave edit mode when switching months, or if the entry being edited is deleted.
@@ -57,10 +61,20 @@ export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
   function handleAdd() {
     const amt = parseAmount(amount);
     if (amt == null) return;
-    const fields = { amt, note: note.trim() || '—', ex: exception };
+    const fields = { amt, note: note.trim() || '—', ex: exception, pay };
     if (editingId != null) updateEntry(y, m, editingId, fields);
-    else addEntry(y, m, fields);
+    else {
+      addEntry(y, m, { amt: fields.amt, note: fields.note, ...(exception ? { ex: true } : {}), ...(pay ? { pay } : {}) });
+      setLastPay(pay);
+    }
     clearDraft();
+  }
+
+  /** Tap to step through: none, then each payment method in order. */
+  function cyclePay() {
+    if (!methods.length) return;
+    const i = pay ? methods.indexOf(pay) : -1;
+    setPay(i + 1 < methods.length ? methods[i + 1] : undefined);
   }
 
   function toggleHeld() {
@@ -78,6 +92,7 @@ export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
     setAmount(e.amt.toFixed(2));
     setNote(e.note === '—' ? '' : e.note);
     setException(!!e.ex);
+    setPay(e.pay);
   }
 
   return (
@@ -110,6 +125,7 @@ export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
             amount={fmt(e.amt, store.currency)}
             negative={e.amt < 0}
             note={e.note}
+            tag={<PayTag store={store} name={e.pay} />}
             editing={editingId === e.id}
             onEdit={() => startEdit(e)}
             onToggleHold={() => toggleException(y, m, e.id)}
@@ -144,6 +160,7 @@ export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
                   amount={fmt(e.amt, store.currency)}
                   negative={e.amt < 0}
                   note={e.note}
+                  tag={<PayTag store={store} name={e.pay} />}
                   editing={editingId === e.id}
                   onEdit={() => startEdit(e)}
                   onToggleHold={() => toggleException(y, m, e.id)}
@@ -178,6 +195,16 @@ export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
           </Pressable>
         </View>
         <View style={styles.entryBarOptions}>
+          {methods.length > 0 && (
+            <Pressable
+              onPress={cyclePay}
+              style={[styles.chip, pay ? { backgroundColor: payColor(store, pay) } : null]}
+              accessibilityLabel="Change payment method">
+              <Text style={[styles.chipText, pay ? { color: '#fff' } : null]} numberOfLines={1}>
+                {pay ?? 'Paid with'}
+              </Text>
+            </Pressable>
+          )}
           <Pressable
             onPress={() => setException((v) => !v)}
             style={[styles.chip, exception && styles.chipArmed]}>

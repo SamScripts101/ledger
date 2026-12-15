@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { PayPicker } from '@/components/ledger/pay-picker';
 import { entriesFor, fmt, monthIndex, MONTHS, monthStats, startFor } from '@/lib/logic';
 import { useStore } from '@/lib/store';
 import { colors, fonts } from '@/lib/theme';
@@ -41,11 +42,12 @@ function displayAmount(raw: string, currency: string): string {
 
 interface QuickAddScreenProps {
   onOpenLedger: () => void;
+  onOpenSettings: () => void;
 }
 
 /** The screen the app opens to: keypad for the amount, then a description, then saved. */
-export function QuickAddScreen({ onOpenLedger }: QuickAddScreenProps) {
-  const { store, addEntry, removeEntry } = useStore();
+export function QuickAddScreen({ onOpenLedger, onOpenSettings }: QuickAddScreenProps) {
+  const { store, addEntry, removeEntry, setLastPay } = useStore();
   const insets = useSafeAreaInsets();
   const now = new Date();
   const y = now.getFullYear();
@@ -54,6 +56,7 @@ export function QuickAddScreen({ onOpenLedger }: QuickAddScreenProps) {
   const [raw, setRaw] = useState('');
   const [incoming, setIncoming] = useState(false);
   const [followUp, setFollowUp] = useState(false);
+  const [pay, setPay] = useState<string | undefined>(store.lastPay);
   const [step, setStep] = useState<'amount' | 'note'>('amount');
   const [note, setNote] = useState('');
   const [saved, setSaved] = useState<{ id: number; label: string } | null>(null);
@@ -101,8 +104,9 @@ export function QuickAddScreen({ onOpenLedger }: QuickAddScreenProps) {
     const amt = incoming ? -value : value;
     const text = description.trim() || '—';
     const id = store.nextId;
-    addEntry(y, m, { amt, note: text, ...(followUp ? { ex: true } : {}) });
-    setSaved({ id, label: `${incoming ? 'Added' : 'Spent'} ${fmt(Math.abs(amt), store.currency)}${text !== '—' ? ` · ${text}` : ''}` });
+    addEntry(y, m, { amt, note: text, ...(followUp ? { ex: true } : {}), ...(pay ? { pay } : {}) });
+    setLastPay(pay);
+    setSaved({ id, label: `${incoming ? 'Added' : 'Spent'} ${fmt(Math.abs(amt), store.currency)}${text !== '—' ? ` · ${text}` : ''}${pay ? ` · ${pay}` : ''}` });
     setRaw('');
     setNote('');
     setIncoming(false);
@@ -184,6 +188,9 @@ export function QuickAddScreen({ onOpenLedger }: QuickAddScreenProps) {
                 <Text style={[styles.flagText, followUp && styles.flagTextOn]}>{'⚑'} Follow-up</Text>
               </Pressable>
             </View>
+            <View style={styles.payRow}>
+              <PayPicker store={store} value={pay} onChange={setPay} onSetUp={onOpenSettings} />
+            </View>
           </View>
 
           <View style={styles.pad}>
@@ -216,6 +223,7 @@ export function QuickAddScreen({ onOpenLedger }: QuickAddScreenProps) {
             </Text>
             <Text style={styles.noteKind}>
               {incoming ? 'money in' : 'spent'}
+              {pay ? ` · ${pay}` : ''}
               {followUp ? ' · follow-up' : ''}
             </Text>
           </Pressable>
@@ -393,6 +401,10 @@ const styles = StyleSheet.create({
   },
   flagTextOn: {
     color: colors.inkOnDark,
+  },
+  payRow: {
+    marginTop: 12,
+    alignSelf: 'stretch',
   },
   pad: {
     flexDirection: 'row',

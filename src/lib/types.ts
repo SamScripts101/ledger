@@ -3,6 +3,7 @@ export interface Entry {
   amt: number; // POSITIVE = spent, NEGATIVE = money added
   note: string;
   ex?: boolean; // true = exception, held for follow-up
+  pay?: string; // payment method name, e.g. "Chase card" (optional)
 }
 
 export type MonthKey = string; // `${year}-${monthIndex}`
@@ -28,4 +29,8 @@ export interface Store {
   onboarded?: boolean;
   /** Optional address for "Email me". Saved on this phone only. */
   email?: string;
+  /** The user's own payment methods, in display order. Empty for a new user. */
+  payMethods?: string[];
+  /** Method picked last time, preselected for the next entry. */
+  lastPay?: string;
 }

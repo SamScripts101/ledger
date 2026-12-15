@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { colors, fonts } from '@/lib/theme';
@@ -7,6 +8,8 @@ interface EntryRowProps {
   negative: boolean;
   note: string;
   account?: string;
+  /** Optional label under the description, such as the payment method. */
+  tag?: ReactNode;
   held?: boolean;
   /** True while this entry is loaded into the entry bar for editing. */
   editing?: boolean;
@@ -15,7 +18,7 @@ interface EntryRowProps {
   onRemove: () => void;
 }
 
-export function EntryRow({ amount, negative, note, account, held, editing, onEdit, onToggleHold, onRemove }: EntryRowProps) {
+export function EntryRow({ amount, negative, note, account, tag, held, editing, onEdit, onToggleHold, onRemove }: EntryRowProps) {
   const amountColor = held ? colors.muted45 : negative ? colors.green : colors.ink;
   const noteColor = held ? colors.muted45 : colors.ink;
   const acctColor = held ? colors.muted35 : colors.muted40;
@@ -28,6 +31,7 @@ export function EntryRow({ amount, negative, note, account, held, editing, onEdi
           {note}
         </Text>
         {account ? <Text style={[styles.account, { color: acctColor }]}>{account}</Text> : null}
+        {tag}
       </View>
       <View style={styles.icons}>
         <Pressable onPress={onToggleHold} hitSlop={8} style={styles.iconBtn}>

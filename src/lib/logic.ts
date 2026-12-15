@@ -96,7 +96,7 @@ export interface CsvOptions {
 
 // Day-to-day amounts and follow-up amounts sit in separate columns, so each sums on its own in a spreadsheet.
 const CSV_HEAD = (cur: string) =>
-  ['Month', `Amount (${cur})`, `Follow-up (${cur})`, 'Description', 'Starting balance'].join(',');
+  ['Month', `Amount (${cur})`, `Follow-up (${cur})`, 'Description', 'Paid with', 'Starting balance'].join(',');
 
 function csvRow(store: Store, y: number, mi: number, e: Entry): string {
   const amt = e.amt.toFixed(2);
@@ -105,6 +105,7 @@ function csvRow(store: Store, y: number, mi: number, e: Entry): string {
     e.ex ? '' : amt,
     e.ex ? amt : '',
     `"${e.note.replace(/"/g, '""')}"`,
+    e.pay ? `"${e.pay.replace(/"/g, '""')}"` : '',
     startFor(store, y, mi).toFixed(2),
   ].join(',');
 }

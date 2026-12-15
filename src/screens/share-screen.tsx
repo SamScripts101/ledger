@@ -119,7 +119,7 @@ export function ShareScreen({ y, m, onShiftMonth, onOpenSettings }: ShareScreenP
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Spreadsheet export</Text>
           <Text style={styles.cardExplainer}>
-            Columns: month, amount, follow-up, description, starting balance. Follow-ups get their own amount column so they total separately. Opens in Excel, Numbers or Sheets.
+            Columns: month, amount, follow-up, description, paid with, starting balance. Follow-ups get their own amount column so they total separately. Opens in Excel, Numbers or Sheets.
           </Text>
           <View style={styles.buttonCol}>
             <Pressable onPress={() => handleExport('month')} style={styles.primaryBtn}>

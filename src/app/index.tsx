@@ -52,6 +52,7 @@ export default function App() {
 
       {tab === 'add' && (
         <QuickAddScreen
+          onOpenSettings={() => setSettingsOpen(true)}
           onOpenLedger={() => {
             setY(now.getFullYear());
             setM(now.getMonth());

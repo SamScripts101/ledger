@@ -63,6 +63,13 @@ interface StoreContextValue {
   setDefaultStart: (value: number) => void;
   setCurrency: (symbol: string) => void;
   setHideFollowUps: (hide: boolean) => void;
+  addPayMethod: (name: string) => void;
+  /** Renames a method and every entry that used it. */
+  renamePayMethod: (from: string, to: string) => void;
+  /** Removes a method from the list; past entries keep their label. */
+  removePayMethod: (name: string) => void;
+  movePayMethod: (name: string, dir: -1 | 1) => void;
+  setLastPay: (name: string | undefined) => void;
   /** Saved address for "Email me"; empty string clears it. */
   setEmail: (email: string) => void;
   /** Finish the welcome questions for a new user. */
@@ -119,6 +126,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const added: Entry[] = list.map((e, i) => {
         const entry: Entry = { amt: e.amt, note: e.note, id: s.nextId + i };
         if (e.ex) entry.ex = true;
+        if (e.pay) entry.pay = e.pay;
         return entry;
       });
       return {
@@ -154,6 +162,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           if (e.id !== id) return e;
           const next = { ...e, ...patch };
           if (!next.ex) delete next.ex;
+          if (!next.pay) delete next.pay;
           return next;
         }),
       ),
@@ -186,6 +195,56 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const setHideFollowUps = useCallback((hide: boolean) => {
     setStore((s) => ({ ...s, hideFollowUps: hide }));
+  }, []);
+
+  const addPayMethod = useCallback((name: string) => {
+    const clean = name.trim();
+    if (!clean) return;
+    setStore((s) => {
+      const list = s.payMethods ?? [];
+      if (list.some((n) => n.toLowerCase() === clean.toLowerCase())) return s;
+      return { ...s, payMethods: [...list, clean] };
+    });
+  }, []);
+
+  const renamePayMethod = useCallback((from: string, to: string) => {
+    const clean = to.trim();
+    if (!clean || clean === from) return;
+    setStore((s) => {
+      const entries: Store['entries'] = {};
+      for (const [k, list] of Object.entries(s.entries)) {
+        entries[k] = list.map((e) => (e.pay === from ? { ...e, pay: clean } : e));
+      }
+      return {
+        ...s,
+        entries,
+        payMethods: (s.payMethods ?? []).map((n) => (n === from ? clean : n)),
+        lastPay: s.lastPay === from ? clean : s.lastPay,
+      };
+    });
+  }, []);
+
+  const removePayMethod = useCallback((name: string) => {
+    setStore((s) => ({
+      ...s,
+      payMethods: (s.payMethods ?? []).filter((n) => n !== name),
+      lastPay: s.lastPay === name ? undefined : s.lastPay,
+    }));
+  }, []);
+
+  const movePayMethod = useCallback((name: string, dir: -1 | 1) => {
+    setStore((s) => {
+      const list = [...(s.payMethods ?? [])];
+      const i = list.indexOf(name);
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= list.length) return s;
+      [list[i], list[j]] = [list[j], list[i]];
+      return { ...s, payMethods: list };
+    });
+  }, []);
+
+  const setLastPay = useCallback((name: string | undefined) => {
+    setStore((s) => ({ ...s, lastPay: name }));
   }, []);
 
   const setEmail = useCallback((email: string) => {
@@ -223,6 +282,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setDefaultStart,
       setCurrency,
       setHideFollowUps,
+      addPayMethod,
+      renamePayMethod,
+      removePayMethod,
+      movePayMethod,
+      setLastPay,
       setEmail,
       completeOnboarding,
       resetAll,
@@ -240,6 +304,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setDefaultStart,
       setCurrency,
       setHideFollowUps,
+      addPayMethod,
+      renamePayMethod,
+      removePayMethod,
+      movePayMethod,
+      setLastPay,
       setEmail,
       completeOnboarding,
       resetAll,
