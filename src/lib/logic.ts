@@ -139,3 +139,42 @@ export function csvFilename(opts: { scope: 'month' | 'year'; y: number; m: numbe
     ? `ledger-${opts.y}.csv`
     : `ledger-${SHORT[opts.m].toLowerCase()}-${opts.y}.csv`;
 }
+
+export interface ImportedEntry {
+  amt: number;
+  note: string;
+  ex: boolean;
+}
+
+/**
+ * Reads pasted lines like "12.50	Coffee" (amount first, then the description).
+ * A minus sign means money in. Any * next to the amount flags the line as a follow-up.
+ * Blank lines are ignored; lines without a readable amount come back in `skipped`.
+ */
+export function parseImport(text: string): { entries: ImportedEntry[]; skipped: string[] } {
+  const entries: ImportedEntry[] = [];
+  const skipped: string[] = [];
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const match = line.match(/^(\**)\s*([-−–]?)\s*\$?\s*(\d[\d,]*(?:\.\d+)?|\.\d+)\s*(\**)\s*(.*)$/);
+    if (!match) {
+      skipped.push(line);
+      continue;
+    }
+    const [, starsBefore, minus, num, starsAfter, rest] = match;
+    // "1,234.50" uses a thousands comma; "12,5" uses a decimal comma.
+    const clean = /,\d{1,2}$/.test(num) && !num.includes('.') ? num.replace(',', '.') : num.replace(/,/g, '');
+    const value = parseFloat(clean);
+    if (!value) {
+      skipped.push(line);
+      continue;
+    }
+    entries.push({
+      amt: minus ? -value : value,
+      note: rest.trim() || '—',
+      ex: (starsBefore + starsAfter).length > 0,
+    });
+  }
+  return { entries, skipped };
+}

@@ -49,6 +49,8 @@ interface StoreContextValue {
   store: Store;
   hydrated: boolean;
   addEntry: (y: number, m: number, entry: Omit<Entry, 'id'>) => void;
+  /** Add many entries to one month at once (pasted import). */
+  importEntries: (y: number, m: number, list: Omit<Entry, 'id'>[]) => void;
   toggleException: (y: number, m: number, id: number) => void;
   removeEntry: (y: number, m: number, id: number) => void;
   /** Change an existing entry's amount, description or follow-up flag. */
@@ -107,6 +109,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ...s,
         nextId: s.nextId + 1,
         entries: { ...s.entries, [key]: [...(s.entries[key] ?? []), e] },
+      };
+    });
+  }, []);
+
+  const importEntries = useCallback((y: number, m: number, list: Omit<Entry, 'id'>[]) => {
+    setStore((s) => {
+      const key = monthKey(y, m);
+      const added: Entry[] = list.map((e, i) => {
+        const entry: Entry = { amt: e.amt, note: e.note, id: s.nextId + i };
+        if (e.ex) entry.ex = true;
+        return entry;
+      });
+      return {
+        ...s,
+        nextId: s.nextId + list.length,
+        entries: { ...s.entries, [key]: [...(s.entries[key] ?? []), ...added] },
       };
     });
   }, []);
@@ -196,6 +214,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       store,
       hydrated,
       addEntry,
+      importEntries,
       toggleException,
       removeEntry,
       updateEntry,
@@ -212,6 +231,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       store,
       hydrated,
       addEntry,
+      importEntries,
       toggleException,
       removeEntry,
       updateEntry,
