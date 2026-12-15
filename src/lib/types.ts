@@ -4,6 +4,7 @@ export interface Entry {
   note: string;
   ex?: boolean; // true = exception, held for follow-up
   pay?: string; // payment method name, e.g. "Chase card" (optional)
+  date?: string; // YYYY-MM-DD; missing on entries made before dates existed, or imported without one
 }
 
 export type MonthKey = string; // `${year}-${monthIndex}`

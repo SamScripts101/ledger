@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { BalanceCard } from '@/components/ledger/balance-card';
+import { DateChip } from '@/components/ledger/date-chip';
 import { payColor, PayTag } from '@/components/ledger/pay-picker';
 import { EntryRow } from '@/components/ledger/entry-row';
 import { Header } from '@/components/ledger/header';
-import { entriesFor, fmt, hasStartOverride, MONTHS, parseAmount, startFor } from '@/lib/logic';
+import { defaultDateFor, entriesFor, fmt, monthBounds, shortDate, hasStartOverride, MONTHS, parseAmount, startFor } from '@/lib/logic';
 import { useStore } from '@/lib/store';
 import type { Entry } from '@/lib/types';
 import { colors, fonts } from '@/lib/theme';
@@ -25,6 +26,8 @@ export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
   const [exception, setException] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [pay, setPay] = useState<string | undefined>(store.lastPay);
+  const [date, setDate] = useState<string | undefined>(defaultDateFor(y, m));
+  const bounds = monthBounds(y, m);
   const methods = store.payMethods ?? [];
 
   const all = entriesFor(store, y, m);
@@ -48,6 +51,7 @@ export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
     setException(false);
     setEditingId(null);
     setPay(store.lastPay);
+    setDate(defaultDateFor(y, m));
   }
 
   // Leave edit mode when switching months, or if the entry being edited is deleted.
@@ -61,10 +65,10 @@ export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
   function handleAdd() {
     const amt = parseAmount(amount);
     if (amt == null) return;
-    const fields = { amt, note: note.trim() || '—', ex: exception, pay };
+    const fields = { amt, note: note.trim() || '—', ex: exception, pay, date };
     if (editingId != null) updateEntry(y, m, editingId, fields);
     else {
-      addEntry(y, m, { amt: fields.amt, note: fields.note, ...(exception ? { ex: true } : {}), ...(pay ? { pay } : {}) });
+      addEntry(y, m, { amt: fields.amt, note: fields.note, ...(exception ? { ex: true } : {}), ...(pay ? { pay } : {}), ...(date ? { date } : {}) });
       setLastPay(pay);
     }
     clearDraft();
@@ -93,6 +97,7 @@ export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
     setNote(e.note === '—' ? '' : e.note);
     setException(!!e.ex);
     setPay(e.pay);
+    setDate(e.date);
   }
 
   return (
@@ -125,7 +130,7 @@ export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
             amount={fmt(e.amt, store.currency)}
             negative={e.amt < 0}
             note={e.note}
-            tag={<PayTag store={store} name={e.pay} />}
+            tag={<RowTags store={store} entry={e} />}
             editing={editingId === e.id}
             onEdit={() => startEdit(e)}
             onToggleHold={() => toggleException(y, m, e.id)}
@@ -160,7 +165,7 @@ export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
                   amount={fmt(e.amt, store.currency)}
                   negative={e.amt < 0}
                   note={e.note}
-                  tag={<PayTag store={store} name={e.pay} />}
+                  tag={<RowTags store={store} entry={e} />}
                   editing={editingId === e.id}
                   onEdit={() => startEdit(e)}
                   onToggleHold={() => toggleException(y, m, e.id)}
@@ -195,6 +200,7 @@ export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
           </Pressable>
         </View>
         <View style={styles.entryBarOptions}>
+          <DateChip value={date} onChange={setDate} min={bounds.min} max={bounds.max} />
           {methods.length > 0 && (
             <Pressable
               onPress={cyclePay}
@@ -436,5 +442,31 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
     color: colors.muted45,
     marginTop: 2,
+  },
+});
+
+/** Date and payment method under an entry's description. */
+function RowTags({ store, entry }: { store: Parameters<typeof PayTag>[0]['store']; entry: Entry }) {
+  if (!entry.date && !entry.pay) return null;
+  return (
+    <View style={rowTagStyles.row}>
+      {entry.date ? <Text style={rowTagStyles.date}>{shortDate(entry.date)}</Text> : null}
+      <PayTag store={store} name={entry.pay} />
+    </View>
+  );
+}
+
+const rowTagStyles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  date: {
+    marginTop: 3,
+    fontFamily: fonts.mono400,
+    fontSize: 10,
+    letterSpacing: 0.3,
+    color: colors.muted45,
   },
 });

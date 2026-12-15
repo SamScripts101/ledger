@@ -3,8 +3,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { DateChip } from '@/components/ledger/date-chip';
 import { PayPicker } from '@/components/ledger/pay-picker';
-import { entriesFor, fmt, monthIndex, MONTHS, monthStats, startFor } from '@/lib/logic';
+import { entriesFor, fmt, isoDate, shortDate, monthIndex, MONTHS, monthStats, startFor } from '@/lib/logic';
 import { useStore } from '@/lib/store';
 import { colors, fonts } from '@/lib/theme';
 
@@ -57,9 +58,10 @@ export function QuickAddScreen({ onOpenLedger, onOpenSettings }: QuickAddScreenP
   const [incoming, setIncoming] = useState(false);
   const [followUp, setFollowUp] = useState(false);
   const [pay, setPay] = useState<string | undefined>(store.lastPay);
+  const [date, setDate] = useState<string>(isoDate());
   const [step, setStep] = useState<'amount' | 'note'>('amount');
   const [note, setNote] = useState('');
-  const [saved, setSaved] = useState<{ id: number; label: string } | null>(null);
+  const [saved, setSaved] = useState<{ id: number; y: number; m: number; label: string } | null>(null);
   const noteRef = useRef<TextInput>(null);
 
   const value = Number(raw) || 0;
@@ -104,20 +106,25 @@ export function QuickAddScreen({ onOpenLedger, onOpenSettings }: QuickAddScreenP
     const amt = incoming ? -value : value;
     const text = description.trim() || '—';
     const id = store.nextId;
-    addEntry(y, m, { amt, note: text, ...(followUp ? { ex: true } : {}), ...(pay ? { pay } : {}) });
+    // The entry goes into the month of its date (today unless changed).
+    const [dy, dm] = date.split('-').map(Number);
+    const ey = dy || y;
+    const em = dm ? dm - 1 : m;
+    addEntry(ey, em, { amt, note: text, date, ...(followUp ? { ex: true } : {}), ...(pay ? { pay } : {}) });
     setLastPay(pay);
-    setSaved({ id, label: `${incoming ? 'Added' : 'Spent'} ${fmt(Math.abs(amt), store.currency)}${text !== '—' ? ` · ${text}` : ''}${pay ? ` · ${pay}` : ''}` });
+    setSaved({ id, y: ey, m: em, label: `${incoming ? 'Added' : 'Spent'} ${fmt(Math.abs(amt), store.currency)}${text !== '—' ? ` · ${text}` : ''}${pay ? ` · ${pay}` : ''}${date !== isoDate() ? ` · ${shortDate(date)}` : ''}` });
     setRaw('');
     setNote('');
     setIncoming(false);
     setFollowUp(false);
+    setDate(isoDate());
     setStep('amount');
     noteRef.current?.blur();
   }
 
   function undo() {
     if (!saved) return;
-    removeEntry(y, m, saved.id);
+    removeEntry(saved.y, saved.m, saved.id);
     setSaved(null);
   }
 
@@ -227,7 +234,10 @@ export function QuickAddScreen({ onOpenLedger, onOpenSettings }: QuickAddScreenP
               {followUp ? ' · follow-up' : ''}
             </Text>
           </Pressable>
-          <Text style={styles.noteLabel}>What was it for?</Text>
+          <View style={styles.noteLabelRow}>
+            <Text style={styles.noteLabelText}>What was it for?</Text>
+            <DateChip value={date} onChange={(d) => setDate(d ?? isoDate())} max={isoDate()} />
+          </View>
           {recent.length > 0 && (
             <View style={styles.chips}>
               {recent.map((r) => (
@@ -463,8 +473,13 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: colors.muted45,
   },
-  noteLabel: {
-    marginTop: 18,
+  noteLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 12,
+  },
+  noteLabelText: {
     fontFamily: fonts.sans500,
     fontSize: 13,
     color: colors.muted55,

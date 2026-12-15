@@ -14,8 +14,13 @@ export function monthKey(y: number, m: number): MonthKey {
   return `${y}-${m}`;
 }
 
+/** A month's entries in date order. Undated ones (older or imported) come first, in the order they were added. */
 export function entriesFor(store: Store, y: number, m: number): Entry[] {
-  return store.entries[monthKey(y, m)] ?? [];
+  const list = store.entries[monthKey(y, m)] ?? [];
+  return list
+    .map((e, i) => ({ e, i }))
+    .sort((a, b) => (a.e.date ?? '').localeCompare(b.e.date ?? '') || a.i - b.i)
+    .map(({ e }) => e);
 }
 
 /** Months since year 0, so months compare and sort as plain numbers. */
@@ -96,12 +101,13 @@ export interface CsvOptions {
 
 // Day-to-day amounts and follow-up amounts sit in separate columns, so each sums on its own in a spreadsheet.
 const CSV_HEAD = (cur: string) =>
-  ['Month', `Amount (${cur})`, `Follow-up (${cur})`, 'Description', 'Paid with', 'Starting balance'].join(',');
+  ['Month', 'Date', `Amount (${cur})`, `Follow-up (${cur})`, 'Description', 'Paid with', 'Starting balance'].join(',');
 
 function csvRow(store: Store, y: number, mi: number, e: Entry): string {
   const amt = e.amt.toFixed(2);
   return [
     `${SHORT[mi]} ${y}`,
+    e.date ?? '',
     e.ex ? '' : amt,
     e.ex ? amt : '',
     `"${e.note.replace(/"/g, '""')}"`,
@@ -178,4 +184,30 @@ export function parseImport(text: string): { entries: ImportedEntry[]; skipped: 
     });
   }
   return { entries, skipped };
+}
+
+/** Local date as YYYY-MM-DD. */
+export function isoDate(d: Date = new Date()): string {
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${mm}-${dd}`;
+}
+
+/** First and last day of a month as YYYY-MM-DD, for limiting the date picker. */
+export function monthBounds(y: number, m: number): { min: string; max: string } {
+  return { min: isoDate(new Date(y, m, 1)), max: isoDate(new Date(y, m + 1, 0)) };
+}
+
+/** Today if it falls in this month, otherwise no date. */
+export function defaultDateFor(y: number, m: number): string | undefined {
+  const now = new Date();
+  return now.getFullYear() === y && now.getMonth() === m ? isoDate(now) : undefined;
+}
+
+/** "Dec 15" style label. */
+export function shortDate(iso?: string): string {
+  if (!iso) return '';
+  const [yy, mm, dd] = iso.split('-').map(Number);
+  if (!yy || !mm || !dd) return '';
+  return `${SHORT[mm - 1]} ${dd}`;
 }
