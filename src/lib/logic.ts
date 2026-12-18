@@ -141,10 +141,33 @@ export function buildCsvAll(store: Store): string {
   return lines.join('\n');
 }
 
-export function csvFilename(opts: { scope: 'month' | 'year'; y: number; m: number }): string {
+export function csvFilename(opts: { scope: 'month' | 'year'; y: number; m: number; book?: string }): string {
+  const slug = opts.book ? '-' + opts.book.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : '';
   return opts.scope === 'year'
-    ? `ledger-${opts.y}.csv`
-    : `ledger-${SHORT[opts.m].toLowerCase()}-${opts.y}.csv`;
+    ? `ledger${slug}-${opts.y}.csv`
+    : `ledger${slug}-${SHORT[opts.m].toLowerCase()}-${opts.y}.csv`;
+}
+
+export const MAIN_BOOK_ID = 'main';
+
+/** Every budget, in display order, with the open one marked. */
+export function bookList(store: Store): { id: string; name: string; active: boolean }[] {
+  const activeId = store.bookId ?? MAIN_BOOK_ID;
+  const all = [
+    { id: activeId, name: store.bookName ?? 'Main', active: true },
+    ...(store.otherBooks ?? []).map((b) => ({ id: b.id, name: b.name, active: false })),
+  ];
+  const order = store.bookOrder ?? [];
+  return all.sort((a, b) => {
+    const ia = order.indexOf(a.id);
+    const ib = order.indexOf(b.id);
+    return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
+  });
+}
+
+/** Name of the open budget, only when there is more than one (for labels and file names). */
+export function bookLabel(store: Store): string | undefined {
+  return (store.otherBooks ?? []).length ? (store.bookName ?? 'Main') : undefined;
 }
 
 export interface ImportedEntry {

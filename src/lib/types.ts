@@ -15,6 +15,15 @@ export interface BalanceStep {
   amount: number;
 }
 
+/** A budget that isn't currently open. The open one lives in the Store's own fields. */
+export interface Book {
+  id: string;
+  name: string;
+  startDefaults: BalanceStep[];
+  starts: Record<MonthKey, number>;
+  entries: Record<MonthKey, Entry[]>;
+}
+
 export interface Store {
   version: 2;
   /** Default starting balance history, sorted by `from`. Changing the default adds a step at the current month. */
@@ -34,4 +43,11 @@ export interface Store {
   payMethods?: string[];
   /** Method picked last time, preselected for the next entry. */
   lastPay?: string;
+  /** Open budget. Missing on data from before budgets existed. */
+  bookId?: string;
+  bookName?: string;
+  /** The other budgets, closed. */
+  otherBooks?: Book[];
+  /** Display order of all budget ids, the open one included. */
+  bookOrder?: string[];
 }

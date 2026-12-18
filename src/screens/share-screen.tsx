@@ -3,10 +3,11 @@ import * as MailComposer from 'expo-mail-composer';
 import { useState } from 'react';
 import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { BookSwitcher } from '@/components/ledger/book-switcher';
 import { Header } from '@/components/ledger/header';
 import { SupportBanner } from '@/components/ledger/support-banner';
 import { shareCsvFile, shareCsvOnWeb, writeCsvFile } from '@/lib/export';
-import { buildCsv, csvFilename, fmt, MONTHS, monthStats, SHORT } from '@/lib/logic';
+import { buildCsv, bookLabel, csvFilename, fmt, MONTHS, monthStats, SHORT } from '@/lib/logic';
 import { useStore } from '@/lib/store';
 import { colors, fonts } from '@/lib/theme';
 
@@ -43,7 +44,7 @@ export function ShareScreen({ y, m, onShiftMonth, onOpenSettings }: ShareScreenP
 
   async function handleExport(scope: 'month' | 'year') {
     const csv = buildCsv(store, { scope, y, m, includeEx });
-    await shareCsvFile(csv, csvFilename({ scope, y, m }));
+    await shareCsvFile(csv, csvFilename({ scope, y, m, book: bookLabel(store) }));
   }
 
   /** Opens Mail addressed to the saved email, with the totals and the CSV rows in the body. */
@@ -56,7 +57,7 @@ export function ShareScreen({ y, m, onShiftMonth, onOpenSettings }: ShareScreenP
       ? `${label} summary\n\n${fmt(stats.net, store.currency)} net (${fmt(stats.out, store.currency)} out · ${fmt(stats.inn, store.currency)} in)`
       : `${label} summary.`;
     const body = `${totals}\n\nEntries (paste into a spreadsheet):\n\n${csv}`;
-    const subject = `Ledger summary — ${label}`;
+    const subject = `Ledger summary — ${bookLabel(store) ? `${bookLabel(store)} · ` : ''}${label}`;
     Linking.openURL(
       `mailto:${encodeURIComponent(store.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`,
     ).catch(() => Alert.alert('Mail not available', 'No mail app could be opened on this device.'));
@@ -68,10 +69,10 @@ export function ShareScreen({ y, m, onShiftMonth, onOpenSettings }: ShareScreenP
     setSending(true);
     try {
       const csv = buildCsv(store, { scope: range, y, m, includeEx });
-      const filename = csvFilename({ scope: range, y, m });
+      const filename = csvFilename({ scope: range, y, m, book: bookLabel(store) });
       const stats = range === 'year' ? null : monthStats(store, y, m);
       const label = range === 'year' ? String(y) : `${MONTHS[m]} ${y}`;
-      const subject = `Ledger summary — ${label}`;
+      const subject = `Ledger summary — ${bookLabel(store) ? `${bookLabel(store)} · ` : ''}${label}`;
       const totals = stats
         ? `${label} summary\n\n${fmt(stats.net, store.currency)} net (${fmt(stats.out, store.currency)} out · ${fmt(stats.inn, store.currency)} in)`
         : `${label} summary.`;
@@ -114,6 +115,7 @@ export function ShareScreen({ y, m, onShiftMonth, onOpenSettings }: ShareScreenP
         rightIcon={<Feather name="settings" size={16} color={colors.ink} />}
         onRightIconPress={onOpenSettings}
       />
+      <BookSwitcher style={{ marginHorizontal: 20, marginBottom: 12 }} />
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.card}>

@@ -1,5 +1,6 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { BookSwitcher } from '@/components/ledger/book-switcher';
 import { Header } from '@/components/ledger/header';
 import { fmt, monthStats, MONTHS, startFor } from '@/lib/logic';
 import { useStore } from '@/lib/store';
@@ -29,6 +30,7 @@ export function YearScreen({ y, onShiftYear, onOpenMonth }: YearScreenProps) {
         onPrev={() => onShiftYear(-1)}
         onNext={() => onShiftYear(1)}
       />
+      <BookSwitcher style={{ marginHorizontal: 20, marginBottom: 12 }} />
 
       <View style={styles.tableHeader}>
         <Text style={styles.tableHeaderCell}>Month</Text>

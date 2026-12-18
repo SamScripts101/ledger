@@ -4,7 +4,8 @@ import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { shareCsvFile } from '@/lib/export';
-import { buildCsvAll, currentDefaultStart, currentMonthIndex, hasStartOverride, MONTHS } from '@/lib/logic';
+import { bookLabel, buildCsvAll, currentDefaultStart, currentMonthIndex, hasStartOverride, MONTHS } from '@/lib/logic';
+import { BooksCard } from '@/components/ledger/books-card';
 import { ImportCard } from '@/components/ledger/import-card';
 import { PayMethodsCard } from '@/components/ledger/pay-methods-card';
 import { useStore } from '@/lib/store';
@@ -47,7 +48,7 @@ export function SettingsScreen({ visible, y, m, onClose }: SettingsScreenProps) 
   }
 
   async function handleExportEverything() {
-    await shareCsvFile(buildCsvAll(store), 'ledger-everything.csv');
+    await shareCsvFile(buildCsvAll(store), bookLabel(store) ? csvSlugAll(bookLabel(store)!) : 'ledger-everything.csv');
   }
 
   return (
@@ -61,8 +62,12 @@ export function SettingsScreen({ visible, y, m, onClose }: SettingsScreenProps) 
         </View>
 
         <ScrollView contentContainerStyle={styles.scrollContent}>
+          <BooksCard />
+
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Monthly starting balance</Text>
+            <Text style={styles.cardTitle}>
+              Monthly starting balance{bookLabel(store) ? ` · ${bookLabel(store)}` : ''}
+            </Text>
             <View style={styles.budgetRow}>
               <Text style={styles.rowName}>Each month starts at</Text>
               <TextInput
@@ -288,3 +293,7 @@ const styles = StyleSheet.create({
     color: colors.red,
   },
 });
+
+function csvSlugAll(book: string): string {
+  return `ledger-${book.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-everything.csv`;
+}

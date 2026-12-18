@@ -1,8 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
-import { currentMonthIndex, monthKey } from './logic';
-import type { Entry, MonthKey, Store } from './types';
+import { currentMonthIndex, MAIN_BOOK_ID, monthKey } from './logic';
+import type { Book, Entry, MonthKey, Store } from './types';
 
 const STORAGE_KEY = 'ledger-store-v2';
 const LEGACY_STORAGE_KEY = 'ledger-store-v1';
@@ -70,6 +70,13 @@ interface StoreContextValue {
   removePayMethod: (name: string) => void;
   movePayMethod: (name: string, dir: -1 | 1) => void;
   setLastPay: (name: string | undefined) => void;
+  /** Open another budget. */
+  switchBook: (id: string) => void;
+  /** Create a budget with its own starting balance, and open it. */
+  addBook: (name: string, start: number) => void;
+  renameBook: (id: string, name: string) => void;
+  /** Delete a closed budget and everything in it. */
+  deleteBook: (id: string) => void;
   /** Saved address for "Email me"; empty string clears it. */
   setEmail: (email: string) => void;
   /** Finish the welcome questions for a new user. */
@@ -247,6 +254,79 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setStore((s) => ({ ...s, lastPay: name }));
   }, []);
 
+  const switchBook = useCallback((id: string) => {
+    setStore((s) => {
+      const activeId = s.bookId ?? MAIN_BOOK_ID;
+      if (id === activeId) return s;
+      const target = (s.otherBooks ?? []).find((b) => b.id === id);
+      if (!target) return s;
+      const closing: Book = {
+        id: activeId,
+        name: s.bookName ?? 'Main',
+        startDefaults: s.startDefaults,
+        starts: s.starts,
+        entries: s.entries,
+      };
+      return {
+        ...s,
+        bookId: target.id,
+        bookName: target.name,
+        startDefaults: target.startDefaults,
+        starts: target.starts,
+        entries: target.entries,
+        otherBooks: [...(s.otherBooks ?? []).filter((b) => b.id !== id), closing],
+        bookOrder: s.bookOrder ?? [activeId, ...(s.otherBooks ?? []).map((b) => b.id)],
+      };
+    });
+  }, []);
+
+  const addBook = useCallback((name: string, start: number) => {
+    const clean = name.trim();
+    if (!clean) return;
+    setStore((s) => {
+      const activeId = s.bookId ?? MAIN_BOOK_ID;
+      const id = `b${Date.now().toString(36)}`;
+      const closing: Book = {
+        id: activeId,
+        name: s.bookName ?? 'Main',
+        startDefaults: s.startDefaults,
+        starts: s.starts,
+        entries: s.entries,
+      };
+      const order = s.bookOrder ?? [activeId, ...(s.otherBooks ?? []).map((b) => b.id)];
+      return {
+        ...s,
+        bookId: id,
+        bookName: clean,
+        startDefaults: [{ from: 0, amount: start }],
+        starts: {},
+        entries: {},
+        otherBooks: [...(s.otherBooks ?? []), closing],
+        bookOrder: [...order, id],
+      };
+    });
+  }, []);
+
+  const renameBook = useCallback((id: string, name: string) => {
+    const clean = name.trim();
+    if (!clean) return;
+    setStore((s) => {
+      if (id === (s.bookId ?? MAIN_BOOK_ID)) return { ...s, bookName: clean };
+      return { ...s, otherBooks: (s.otherBooks ?? []).map((b) => (b.id === id ? { ...b, name: clean } : b)) };
+    });
+  }, []);
+
+  const deleteBook = useCallback((id: string) => {
+    setStore((s) => {
+      if (id === (s.bookId ?? MAIN_BOOK_ID)) return s;
+      return {
+        ...s,
+        otherBooks: (s.otherBooks ?? []).filter((b) => b.id !== id),
+        bookOrder: (s.bookOrder ?? []).filter((x) => x !== id),
+      };
+    });
+  }, []);
+
   const setEmail = useCallback((email: string) => {
     setStore((s) => {
       const { email: _old, ...rest } = s;
@@ -287,6 +367,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       removePayMethod,
       movePayMethod,
       setLastPay,
+      switchBook,
+      addBook,
+      renameBook,
+      deleteBook,
       setEmail,
       completeOnboarding,
       resetAll,
@@ -309,6 +393,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       removePayMethod,
       movePayMethod,
       setLastPay,
+      switchBook,
+      addBook,
+      renameBook,
+      deleteBook,
       setEmail,
       completeOnboarding,
       resetAll,

@@ -5,6 +5,7 @@ import { BalanceCard } from '@/components/ledger/balance-card';
 import { DateChip } from '@/components/ledger/date-chip';
 import { payColor, PayTag } from '@/components/ledger/pay-picker';
 import { EntryRow } from '@/components/ledger/entry-row';
+import { BookSwitcher } from '@/components/ledger/book-switcher';
 import { Header } from '@/components/ledger/header';
 import { defaultDateFor, entriesFor, fmt, monthBounds, shortDate, hasStartOverride, MONTHS, parseAmount, startFor } from '@/lib/logic';
 import { useStore } from '@/lib/store';
@@ -108,6 +109,7 @@ export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
         onPrev={() => onShiftMonth(-1)}
         onNext={() => onShiftMonth(1)}
       />
+      <BookSwitcher style={{ marginHorizontal: 20, marginBottom: 12 }} />
 
       <BalanceCard
         left={fmt(left, store.currency)}

@@ -3,9 +3,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { BookSwitcher } from '@/components/ledger/book-switcher';
 import { DateChip } from '@/components/ledger/date-chip';
 import { PayPicker } from '@/components/ledger/pay-picker';
-import { entriesFor, fmt, isoDate, shortDate, monthIndex, MONTHS, monthStats, startFor } from '@/lib/logic';
+import { bookList, entriesFor, fmt, isoDate, shortDate, monthIndex, MONTHS, monthStats, startFor } from '@/lib/logic';
 import { useStore } from '@/lib/store';
 import { colors, fonts } from '@/lib/theme';
 
@@ -63,6 +64,8 @@ export function QuickAddScreen({ onOpenLedger, onOpenSettings }: QuickAddScreenP
   const [note, setNote] = useState('');
   const [saved, setSaved] = useState<{ id: number; y: number; m: number; label: string } | null>(null);
   const noteRef = useRef<TextInput>(null);
+  // The budget switcher adds a row at the top; floating pieces move down to match.
+  const shift = bookList(store).length > 1 ? 48 : 0;
 
   const value = Number(raw) || 0;
   const canNext = value > 0;
@@ -128,6 +131,11 @@ export function QuickAddScreen({ onOpenLedger, onOpenSettings }: QuickAddScreenP
     setSaved(null);
   }
 
+  // A confirmation from one budget shouldn't linger after switching to another.
+  useEffect(() => {
+    setSaved(null);
+  }, [store.bookId]);
+
   // The "Saved" bar fades after a few seconds.
   useEffect(() => {
     if (!saved) return;
@@ -155,6 +163,7 @@ export function QuickAddScreen({ onOpenLedger, onOpenSettings }: QuickAddScreenP
 
   return (
     <View style={[styles.container, { paddingTop: insets.top + 8 }]}>
+      <BookSwitcher style={{ marginBottom: 10 }} />
       <View style={styles.topRow}>
         <View>
           <Text style={styles.month}>
@@ -262,7 +271,7 @@ export function QuickAddScreen({ onOpenLedger, onOpenSettings }: QuickAddScreenP
       )}
 
       {/* Always mounted so the Next tap can open the keyboard; shown only on the description step. */}
-      <View style={[step === 'note' ? styles.noteFieldWrap : styles.noteFieldHidden, { top: insets.top + 172 }]} pointerEvents={step === 'note' ? 'auto' : 'none'}>
+      <View style={[step === 'note' ? styles.noteFieldWrap : styles.noteFieldHidden, { top: insets.top + 172 + shift }]} pointerEvents={step === 'note' ? 'auto' : 'none'}>
         <TextInput
           ref={noteRef}
           value={note}
@@ -276,7 +285,7 @@ export function QuickAddScreen({ onOpenLedger, onOpenSettings }: QuickAddScreenP
       </View>
 
       {saved && (
-        <View style={[styles.toast, { top: insets.top + 84 }]}>
+        <View style={[styles.toast, { top: insets.top + 84 + shift }]}>
           <Feather name="check" size={15} color={colors.greenLight} />
           <Text style={styles.toastText} numberOfLines={1}>
             {saved.label}
