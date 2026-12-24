@@ -3,8 +3,9 @@ import { useEffect, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { shareCsvFile } from '@/lib/export';
-import { bookLabel, buildCsvAll, currentDefaultStart, currentMonthIndex, hasStartOverride, MONTHS } from '@/lib/logic';
+import { shareXlsxFile } from '@/lib/export';
+import { buildXlsx, xlsxFilename } from '@/lib/xlsx';
+import { bookLabel, currentDefaultStart, currentMonthIndex, hasStartOverride, MONTHS } from '@/lib/logic';
 import { BooksCard } from '@/components/ledger/books-card';
 import { ImportCard } from '@/components/ledger/import-card';
 import { PayMethodsCard } from '@/components/ledger/pay-methods-card';
@@ -48,7 +49,7 @@ export function SettingsScreen({ visible, y, m, onClose }: SettingsScreenProps) 
   }
 
   async function handleExportEverything() {
-    await shareCsvFile(buildCsvAll(store), bookLabel(store) ? csvSlugAll(bookLabel(store)!) : 'ledger-everything.csv');
+    await shareXlsxFile(buildXlsx(store, { scope: 'all', y, m, includeEx: true }), xlsxFilename(store, { scope: 'all', y, m }));
   }
 
   return (
@@ -140,7 +141,7 @@ export function SettingsScreen({ visible, y, m, onClose }: SettingsScreenProps) 
               then.
             </Text>
             <Pressable onPress={handleExportEverything} style={[styles.secondaryBtn, { marginTop: 12 }]}>
-              <Text style={styles.secondaryBtnText}>Export everything {'·'} .csv</Text>
+              <Text style={styles.secondaryBtnText}>Export everything {'·'} Excel</Text>
             </Pressable>
             <Pressable onPress={handleReset} style={styles.destructiveBtn}>
               <Text style={styles.destructiveBtnText}>Reset all data</Text>
@@ -294,6 +295,3 @@ const styles = StyleSheet.create({
   },
 });
 
-function csvSlugAll(book: string): string {
-  return `ledger-${book.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-everything.csv`;
-}

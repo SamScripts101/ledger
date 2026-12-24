@@ -6,7 +6,8 @@ import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, Text
 import { BookSwitcher } from '@/components/ledger/book-switcher';
 import { Header } from '@/components/ledger/header';
 import { SupportBanner } from '@/components/ledger/support-banner';
-import { shareCsvFile, shareCsvOnWeb, writeCsvFile } from '@/lib/export';
+import { shareBytesOnWeb, shareCsvFile, shareXlsxFile, writeBytesFile, XLSX_MIME } from '@/lib/export';
+import { buildXlsx, xlsxFilename } from '@/lib/xlsx';
 import { buildCsv, bookLabel, csvFilename, fmt, MONTHS, monthStats, SHORT } from '@/lib/logic';
 import { useStore } from '@/lib/store';
 import { colors, fonts } from '@/lib/theme';
@@ -43,8 +44,14 @@ export function ShareScreen({ y, m, onShiftMonth, onOpenSettings }: ShareScreenP
   const csvPreview = buildCsv(store, { scope: 'month', y, m, includeEx }).split('\n').slice(0, 5).join('\n');
 
   async function handleExport(scope: 'month' | 'year') {
-    const csv = buildCsv(store, { scope, y, m, includeEx });
-    await shareCsvFile(csv, csvFilename({ scope, y, m, book: bookLabel(store) }));
+    const bytes = buildXlsx(store, { scope, y, m, includeEx });
+    await shareXlsxFile(bytes, xlsxFilename(store, { scope, y, m }));
+  }
+
+  /** Plain CSV, for anyone who wants raw rows. */
+  async function handleExportCsv() {
+    const csv = buildCsv(store, { scope: 'month', y, m, includeEx });
+    await shareCsvFile(csv, csvFilename({ scope: 'month', y, m, book: bookLabel(store) }));
   }
 
   /** Opens Mail addressed to the saved email, with the totals and the CSV rows in the body. */
@@ -68,8 +75,8 @@ export function ShareScreen({ y, m, onShiftMonth, onOpenSettings }: ShareScreenP
     if (!ready || sending) return;
     setSending(true);
     try {
-      const csv = buildCsv(store, { scope: range, y, m, includeEx });
-      const filename = csvFilename({ scope: range, y, m, book: bookLabel(store) });
+      const bytes = buildXlsx(store, { scope: range, y, m, includeEx });
+      const filename = xlsxFilename(store, { scope: range, y, m });
       const stats = range === 'year' ? null : monthStats(store, y, m);
       const label = range === 'year' ? String(y) : `${MONTHS[m]} ${y}`;
       const subject = `Ledger summary — ${bookLabel(store) ? `${bookLabel(store)} · ` : ''}${label}`;
@@ -77,9 +84,9 @@ export function ShareScreen({ y, m, onShiftMonth, onOpenSettings }: ShareScreenP
         ? `${label} summary\n\n${fmt(stats.net, store.currency)} net (${fmt(stats.out, store.currency)} out · ${fmt(stats.inn, store.currency)} in)`
         : `${label} summary.`;
 
-      // Home-screen web app: the share sheet attaches the CSV. Pick Mail or Gmail, then send.
+      // Home-screen web app: the share sheet attaches the Excel file. Pick Mail or Gmail, then send.
       if (Platform.OS === 'web') {
-        const shared = await shareCsvOnWeb(csv, filename, `${totals}\n\nFull detail attached as CSV.`, subject);
+        const shared = await shareBytesOnWeb(bytes, filename, XLSX_MIME, `${totals}\n\nFull detail attached as an Excel file.`, subject);
         if (shared === 'shared') setSent(true);
         if (shared !== 'unsupported') return;
       }
@@ -90,9 +97,9 @@ export function ShareScreen({ y, m, onShiftMonth, onOpenSettings }: ShareScreenP
         return;
       }
       const onWeb = Platform.OS === 'web';
-      const body = `${totals}\n\n${onWeb ? 'The matching CSV was downloaded separately — attach it here.' : 'Full detail attached as CSV.'}`;
-      const { uri } = await writeCsvFile(csv, filename);
-      if (onWeb) await shareCsvFile(csv, filename);
+      const body = `${totals}\n\n${onWeb ? 'The matching Excel file was downloaded separately. Attach it here.' : 'Full detail attached as an Excel file.'}`;
+      const { uri } = await writeBytesFile(bytes, filename);
+      if (onWeb) await shareXlsxFile(bytes, filename);
       const result = await MailComposer.composeAsync({
         recipients: [email],
         subject,
@@ -121,14 +128,14 @@ export function ShareScreen({ y, m, onShiftMonth, onOpenSettings }: ShareScreenP
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Spreadsheet export</Text>
           <Text style={styles.cardExplainer}>
-            Columns: month, amount, follow-up, description, paid with, starting balance. Follow-ups get their own amount column so they total separately. Opens in Excel, Numbers or Sheets.
+            A styled Excel file: your balance, totals by card or account, and every entry. Follow-ups get their own column and their own tab, so they never count toward your balance. Opens in Excel, Numbers or Google Sheets.
           </Text>
           <View style={styles.buttonCol}>
             <Pressable onPress={() => handleExport('month')} style={styles.primaryBtn}>
-              <Text style={styles.primaryBtnText}>Export {SHORT[m]} {y} {'·'} .csv</Text>
+              <Text style={styles.primaryBtnText}>Export {SHORT[m]} {y} {'·'} Excel</Text>
             </Pressable>
             <Pressable onPress={() => handleExport('year')} style={styles.secondaryBtn}>
-              <Text style={styles.secondaryBtnText}>Export {y} workbook {'·'} .csv</Text>
+              <Text style={styles.secondaryBtnText}>Export {y} {'·'} Excel</Text>
             </Pressable>
           </View>
           <Pressable onPress={() => setIncludeEx((v) => !v)} style={styles.checkboxRow}>
@@ -136,6 +143,9 @@ export function ShareScreen({ y, m, onShiftMonth, onOpenSettings }: ShareScreenP
               {includeEx && <Feather name="check" size={11} color={colors.inkOnDark} />}
             </View>
             <Text style={styles.checkboxLabel}>Include follow-ups (in their own column)</Text>
+          </Pressable>
+          <Pressable onPress={handleExportCsv} style={styles.csvLink}>
+            <Text style={styles.csvLinkText}>Need plain rows instead? Export {SHORT[m]} as CSV</Text>
           </Pressable>
         </View>
 
@@ -174,11 +184,11 @@ export function ShareScreen({ y, m, onShiftMonth, onOpenSettings }: ShareScreenP
           <Text style={styles.emailNote}>
             {viaShareSheet
               ? sent
-                ? 'Shared · csv attached'
-                : `Opens your share sheet with the .csv attached. Pick Mail or Gmail and add the recipient there.`
+                ? 'Shared · Excel file attached'
+                : `Opens your share sheet with the Excel file attached. Pick Mail or Gmail and add the recipient there.`
               : sent
-                ? `Sent to ${email} · csv attached`
-                : `Attaches the same .csv plus a plain-text total${includeEx ? ' and the follow-ups.' : '.'}`}
+                ? `Sent to ${email} · Excel file attached`
+                : `Attaches the same Excel file plus a plain-text total${includeEx ? ' and the follow-ups.' : '.'}`}
           </Text>
           {viaShareSheet &&
             (store.email ? (
@@ -335,6 +345,14 @@ const styles = StyleSheet.create({
     fontSize: 10,
     lineHeight: 16,
     color: colors.muted40,
+  },
+  csvLink: {
+    marginTop: 10,
+  },
+  csvLinkText: {
+    fontSize: 12.5,
+    color: colors.muted55,
+    textDecorationLine: 'underline',
   },
   emailMeBlock: {
     marginTop: 12,

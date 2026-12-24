@@ -61,3 +61,64 @@ export async function shareCsvFile(csv: string, filename: string): Promise<void>
     await Sharing.shareAsync(uri, { mimeType: 'text/csv', UTI: 'public.comma-separated-values-text' });
   }
 }
+
+export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+/**
+ * Web: share a binary file (the Excel export) through the phone's share sheet.
+ * Same results as shareCsvOnWeb.
+ */
+export async function shareBytesOnWeb(
+  bytes: Uint8Array,
+  filename: string,
+  mime: string,
+  text?: string,
+  title?: string,
+): Promise<'shared' | 'cancelled' | 'unsupported'> {
+  const file = new File([bytes as unknown as BlobPart], filename, { type: mime });
+  const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
+  if (!nav.share || !nav.canShare?.({ files: [file] })) return 'unsupported';
+  try {
+    await nav.share({ files: [file], title, text });
+    return 'shared';
+  } catch {
+    return 'cancelled';
+  }
+}
+
+function downloadBytesOnWeb(bytes: Uint8Array, filename: string, mime: string) {
+  const url = URL.createObjectURL(new Blob([bytes as unknown as BlobPart], { type: mime }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Writes a binary file locally and returns its uri. Native only. */
+export async function writeBytesFile(bytes: Uint8Array, filename: string): Promise<{ uri?: string }> {
+  if (Platform.OS === 'web') return {};
+  const { File, Paths } = await import('expo-file-system');
+  const file = new File(Paths.cache, filename);
+  if (file.exists) file.delete();
+  file.create();
+  file.write(bytes);
+  return { uri: file.uri };
+}
+
+/** Share sheet for the Excel export (web or native), else a download. */
+export async function shareXlsxFile(bytes: Uint8Array, filename: string): Promise<void> {
+  if (Platform.OS === 'web') {
+    const res = await shareBytesOnWeb(bytes, filename, XLSX_MIME);
+    if (res === 'unsupported') downloadBytesOnWeb(bytes, filename, XLSX_MIME);
+    return;
+  }
+  const { uri } = await writeBytesFile(bytes, filename);
+  if (!uri) return;
+  const Sharing = await import('expo-sharing');
+  if (await Sharing.isAvailableAsync()) {
+    await Sharing.shareAsync(uri, { mimeType: XLSX_MIME, UTI: 'org.openxmlformats.spreadsheetml.sheet' });
+  }
+}
