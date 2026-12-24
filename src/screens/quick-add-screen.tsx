@@ -124,6 +124,8 @@ export function QuickAddScreen({ onOpenLedger, onOpenSettings }: QuickAddScreenP
         key: id,
         kind: incoming ? 'received' : 'paid',
         amount: fmt(Math.abs(amt), store.currency),
+        value: Math.abs(amt),
+        currency: store.currency,
         note: text !== '—' ? text : undefined,
         pay,
         when: date !== isoDate() ? shortDate(date) : undefined,

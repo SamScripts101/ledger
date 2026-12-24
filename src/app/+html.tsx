@@ -13,7 +13,7 @@ export default function Root({ children }: PropsWithChildren) {
         <link rel="icon" href="favicon.png" />
         <link rel="apple-touch-icon" href="apple-touch-icon.png" />
 
-        <meta name="theme-color" content="#f7f5f0" />
+        <meta name="theme-color" content="#f2eae0" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -30,7 +30,7 @@ export default function Root({ children }: PropsWithChildren) {
 }
 
 const rootStyles = `
-  html, body, #root { height: 100%; background-color: #f7f5f0; }
+  html, body, #root { height: 100%; background-color: #f2eae0; }
   body { overscroll-behavior: none; }
 `;
 

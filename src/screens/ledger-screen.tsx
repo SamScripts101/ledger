@@ -79,6 +79,8 @@ export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
         key: id,
         kind: amt < 0 ? 'received' : 'paid',
         amount: fmt(Math.abs(amt), store.currency),
+        value: Math.abs(amt),
+        currency: store.currency,
         note: fields.note !== '—' ? fields.note : undefined,
         pay,
         when: date && date !== isoDate() ? shortDate(date) : undefined,
