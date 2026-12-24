@@ -67,7 +67,7 @@ class Styles {
     const numFmtId = s.numFmt === 'money' ? 164 : s.numFmt === 'date' ? 165 : 0;
     const align =
       s.align || s.indent || s.vcenter
-        ? `<alignment${s.align ? ` horizontal="${s.align}"` : ''}${s.vcenter ? ' vertical="center"' : ''}${s.indent ? ` indent="${s.indent}"` : ''}/>`
+        ? `<alignment${s.align || s.indent ? ` horizontal="${s.align ?? 'left'}"` : ''}${s.vcenter ? ' vertical="center"' : ''}${s.indent ? ` indent="${s.indent}"` : ''}/>`
         : '';
     const xf = `<xf numFmtId="${numFmtId}" fontId="${fontId}" fillId="${fillId}" borderId="${borderId}"${numFmtId ? ' applyNumberFormat="1"' : ''} applyFont="1"${fillId ? ' applyFill="1"' : ''}${borderId ? ' applyBorder="1"' : ''}${align ? ' applyAlignment="1">' + align + '</xf>' : '/>'}`;
     this.xfs.push(xf);
@@ -226,7 +226,7 @@ export function buildXlsx(store: Store, opts: XlsxOptions, now = new Date()): Ui
 
   // ---- Ledger sheet ----
   const ws = new Sheet('Ledger');
-  ws.widths = [11, 36, 16, 13, 14, 13, 3, 18, 13, 13];
+  ws.widths = [11, 13, 36, 16, 14, 13, 3, 18, 13, 13];
   const lastCol = 9; // J
   const band = (row: number, text: string, size: number, bold: boolean, color: string, h: number, title = false) => {
     ws.merge(`A${row}:J${row}`);
@@ -257,9 +257,10 @@ export function buildXlsx(store: Store, opts: XlsxOptions, now = new Date()): Ui
   const first = head + 1;
   const last = first + Math.max(rows.length, 1) - 1;
   const totals = last + 1;
-  const D = `$D$${first}:$D$${last}`;
-  const E = `$E$${first}:$E$${last}`;
-  const C = `$C$${first}:$C$${last}`;
+  // Entries table columns: A Date, B Amount, C Description, D Paid with, E Follow-up, F Status.
+  const D = `$B$${first}:$B$${last}`; // day-to-day amounts
+  const E = `$E$${first}:$E$${last}`; // follow-up amounts
+  const C = `$D$${first}:$D$${last}`; // paid with
 
   const spent = sum(day, (r) => r.amt > 0);
   const moneyIn = -sum(day, (r) => r.amt < 0);
@@ -305,29 +306,29 @@ export function buildXlsx(store: Store, opts: XlsxOptions, now = new Date()): Ui
   });
 
   // Entries table
-  const hdr = ['Date', 'Description', 'Paid with', 'Amount', 'Follow-up', 'Status'];
+  const hdr = ['Date', 'Amount', 'Description', 'Paid with', 'Follow-up', 'Status'];
   hdr.forEach((h, c) =>
-    ws.set(head, c, h, S.get({ font: { bold: true, color: 'FFFFFF' }, fill: h === 'Follow-up' ? T.fuHead : T.head, align: c === 3 || c === 4 ? 'right' : 'left', vcenter: true })),
+    ws.set(head, c, h, S.get({ font: { bold: true, color: 'FFFFFF' }, fill: h === 'Follow-up' ? T.fuHead : T.head, align: c === 1 || c === 4 ? 'right' : 'left', indent: c === 2 || c === 5 ? 1 : undefined, vcenter: true })),
   );
   ws.height(head, 22);
-  if (!rows.length) label(first, 1, 'No entries for this period.');
+  if (!rows.length) label(first, 2, 'No entries for this period.');
   rows.forEach((r, i) => {
     const row = first + i;
     const fill = r.ex ? T.fuFill : undefined;
     const color = r.ex ? T.fuText : T.ink;
     const serial = r.date ? excelDate(r.date) : undefined;
     ws.set(row, 0, serial ?? r.month, S.get({ numFmt: serial != null ? 'date' : undefined, font: { color }, fill }));
-    ws.set(row, 1, r.note === '—' ? '' : r.note, S.get({ font: { color }, fill }));
-    ws.set(row, 2, r.pay ?? null, S.get({ font: { color }, fill }));
     const amtStyle = S.get({ numFmt: 'money', align: 'right', font: { color: r.amt < 0 ? T.green : color }, fill });
-    ws.set(row, 3, r.ex ? null : r.amt, r.ex ? S.get({ fill }) : amtStyle);
+    ws.set(row, 1, r.ex ? null : r.amt, r.ex ? S.get({ fill }) : amtStyle);
+    ws.set(row, 2, r.note === '—' ? '' : r.note, S.get({ font: { color }, fill, indent: 1 }));
+    ws.set(row, 3, r.pay ?? null, S.get({ font: { color }, fill }));
     ws.set(row, 4, r.ex ? r.amt : null, r.ex ? amtStyle : S.get({ fill }));
-    ws.set(row, 5, r.ex ? 'Follow-up' : 'Day-to-day', S.get({ font: { color }, fill }));
+    ws.set(row, 5, r.ex ? 'Follow-up' : 'Day-to-day', S.get({ font: { color }, fill, indent: 1 }));
   });
   for (let c = 0; c <= 5; c++) {
-    const st = S.get({ font: { bold: true, color: c === 4 ? T.fuText : T.ink }, border: { top: T.head }, numFmt: c === 3 || c === 4 ? 'money' : undefined, align: c === 3 || c === 4 ? 'right' : undefined });
-    if (c === 0) ws.set(totals, 0, 'Totals (shown rows)', st);
-    else if (c === 3) ws.set(totals, 3, sum(day, () => true), st, `SUBTOTAL(109,D${first}:D${last})`);
+    const st = S.get({ font: { bold: true, color: c === 4 ? T.fuText : T.ink }, border: { top: T.head }, numFmt: c === 1 || c === 4 ? 'money' : undefined, align: c === 1 || c === 4 ? 'right' : undefined });
+    if (c === 0) ws.set(totals, 0, 'Totals', st);
+    else if (c === 1) ws.set(totals, 1, sum(day, () => true), st, `SUBTOTAL(109,B${first}:B${last})`);
     else if (c === 4) ws.set(totals, 4, sum(fus, () => true), st, `SUBTOTAL(109,E${first}:E${last})`);
     else ws.set(totals, c, null, st);
   }
@@ -337,33 +338,33 @@ export function buildXlsx(store: Store, opts: XlsxOptions, now = new Date()): Ui
 
   // ---- Follow-ups sheet ----
   const fs = new Sheet('Follow-ups');
-  fs.widths = [11, 36, 16, 13];
+  fs.widths = [11, 13, 36, 16];
   fs.merge('A1:D1');
   for (let c = 0; c <= 3; c++)
     fs.set(1, c, c === 0 ? `Follow-ups · ${period}` : null, S.get({ fill: T.fuFill, font: { size: 16, bold: true, color: T.fuText, name: TITLE_FONT }, vcenter: true, indent: 1 }));
   fs.height(1, 30);
   fs.set(2, 0, 'Held for follow-up. Not counted in your balance.', S.get({ font: { size: 9, italic: true, color: T.muted } }));
-  ['Date', 'Description', 'Paid with', 'Amount'].forEach((h, c) =>
-    fs.set(4, c, h, S.get({ font: { bold: true, color: 'FFFFFF' }, fill: T.fuHead, align: c === 3 ? 'right' : 'left' })),
+  ['Date', 'Amount', 'Description', 'Paid with'].forEach((h, c) =>
+    fs.set(4, c, h, S.get({ font: { bold: true, color: 'FFFFFF' }, fill: T.fuHead, align: c === 1 ? 'right' : 'left', indent: c === 2 ? 1 : undefined })),
   );
-  if (!fus.length) fs.set(5, 1, opts.includeEx ? 'No follow-ups for this period.' : 'Follow-ups were left out of this export.', S.get({ font: { color: T.muted } }));
+  if (!fus.length) fs.set(5, 2, opts.includeEx ? 'No follow-ups for this period.' : 'Follow-ups were left out of this export.', S.get({ font: { color: T.muted } }));
   fus.forEach((r, i) => {
     const row = 5 + i;
     const serial = r.date ? excelDate(r.date) : undefined;
     fs.set(row, 0, serial ?? r.month, S.get({ numFmt: serial != null ? 'date' : undefined }));
-    fs.set(row, 1, r.note === '—' ? '' : r.note);
-    fs.set(row, 2, r.pay ?? null);
-    fs.set(row, 3, r.amt, S.get({ numFmt: 'money', align: 'right', font: { color: r.amt < 0 ? T.green : T.ink } }));
+    fs.set(row, 1, r.amt, S.get({ numFmt: 'money', align: 'right', font: { color: r.amt < 0 ? T.green : T.ink } }));
+    fs.set(row, 2, r.note === '—' ? '' : r.note, S.get({ indent: 1 }));
+    fs.set(row, 3, r.pay ?? null);
   });
   const fl = 5 + Math.max(fus.length, 1);
-  const rng = `D5:D${fl - 1}`;
+  const rng = `B5:B${fl - 1}`;
   const tot = (r: number, text: string, v: number, f: string, color: string) => {
-    for (let c = 0; c <= 2; c++) fs.set(r, c, c === 0 ? text : null, S.get({ font: { bold: true }, border: r === fl ? { top: T.fuHead } : undefined }));
-    fs.set(r, 3, v, S.get({ numFmt: 'money', align: 'right', font: { bold: true, color, size: 10.5 }, border: r === fl ? { top: T.fuHead } : undefined }), f);
+    for (const c of [0, 2, 3]) fs.set(r, c, c === 0 ? text : null, S.get({ font: { bold: true }, border: r === fl ? { top: T.fuHead } : undefined }));
+    fs.set(r, 1, v, S.get({ numFmt: 'money', align: 'right', font: { bold: true, color, size: 10.5 }, border: r === fl ? { top: T.fuHead } : undefined }), f);
   };
   tot(fl, 'Spent', fuSpent, `SUMIFS(${rng},${rng},">0")`, T.ink);
   tot(fl + 1, 'Money in', fuIn, `-SUMIFS(${rng},${rng},"<0")`, T.green);
-  tot(fl + 2, 'Net', fuSpent - fuIn, `D${fl}-D${fl + 1}`, T.fuText);
+  tot(fl + 2, 'Net', fuSpent - fuIn, `B${fl}-B${fl + 1}`, T.fuText);
 
   // ---- package ----
   const enc = new TextEncoder();
