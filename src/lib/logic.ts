@@ -63,6 +63,22 @@ export function startFor(store: Store, y: number, m: number): number {
   return defaultStartFor(store, y, m);
 }
 
+/** The month new entries go to: the calendar month, or next month if it was started early. */
+export function activeMonthIndex(store: Store): number {
+  const real = currentMonthIndex();
+  return Math.max(real, store.earlyStart?.month ?? 0);
+}
+
+export function activeMonth(store: Store): { y: number; m: number } {
+  const idx = activeMonthIndex(store);
+  return { y: Math.floor(idx / 12), m: idx % 12 };
+}
+
+/** True while next month has been started early and the calendar hasn't caught up. */
+export function isEarlyStart(store: Store): boolean {
+  return (store.earlyStart?.month ?? 0) > currentMonthIndex();
+}
+
 export function fmt(n: number, currency: string): string {
   return (n < 0 ? '−' : '') + currency + Math.abs(n).toFixed(2);
 }

@@ -8,7 +8,7 @@ import { payColor, PayTag } from '@/components/ledger/pay-picker';
 import { EntryRow } from '@/components/ledger/entry-row';
 import { BookSwitcher } from '@/components/ledger/book-switcher';
 import { Header } from '@/components/ledger/header';
-import { bookLabel, defaultDateFor, isoDate, entriesFor, fmt, monthBounds, shortDate, hasStartOverride, MONTHS, parseAmount, startFor } from '@/lib/logic';
+import { activeMonthIndex, bookLabel, defaultDateFor, isoDate, monthIndex, entriesFor, fmt, monthBounds, shortDate, hasStartOverride, MONTHS, parseAmount, startFor } from '@/lib/logic';
 import { useStore } from '@/lib/store';
 import type { Entry } from '@/lib/types';
 import { colors, fonts } from '@/lib/theme';
@@ -28,8 +28,11 @@ export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
   const [exception, setException] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [pay, setPay] = useState<string | undefined>(store.lastPay);
-  const [date, setDate] = useState<string | undefined>(defaultDateFor(y, m));
-  const bounds = monthBounds(y, m);
+  // Viewing next month after starting it early: new entries are dated today, and the picker reaches back to that day.
+  const earlyHere = store.earlyStart && monthIndex(y, m) === activeMonthIndex(store) && store.earlyStart.month === monthIndex(y, m);
+  const todayFor = (yy: number, mm: number) => defaultDateFor(yy, mm) ?? (earlyHere ? isoDate() : undefined);
+  const [date, setDate] = useState<string | undefined>(todayFor(y, m));
+  const bounds = earlyHere ? { ...monthBounds(y, m), min: store.earlyStart!.since } : monthBounds(y, m);
   const [flash, setFlash] = useState<(FlashInfo & { id: number }) | null>(null);
   const methods = store.payMethods ?? [];
 
@@ -54,7 +57,7 @@ export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
     setException(false);
     setEditingId(null);
     setPay(store.lastPay);
-    setDate(defaultDateFor(y, m));
+    setDate(todayFor(y, m));
   }
 
   // Leave edit mode when switching months, or if the entry being edited is deleted.

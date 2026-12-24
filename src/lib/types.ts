@@ -50,4 +50,8 @@ export interface Store {
   otherBooks?: Book[];
   /** Display order of all budget ids, the open one included. */
   bookOrder?: string[];
+  /** Budget the app opens to. Missing: whichever was open last. */
+  defaultBookId?: string;
+  /** Next month started early ("close out the month"). `month` is its month index; `since` the day it started. */
+  earlyStart?: { month: number; since: string };
 }

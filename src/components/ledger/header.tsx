@@ -24,7 +24,7 @@ export function Header({ title, subtitle, onPrev, onNext, rightIcon, onRightIcon
         <Text style={styles.subtitle}>{subtitle}</Text>
       </View>
       {rightIcon ? (
-        <Pressable onPress={onRightIconPress} style={styles.circleBtn} hitSlop={6}>
+        <Pressable onPress={onRightIconPress} style={styles.circleBtn} hitSlop={6} accessibilityLabel="Settings">
           {rightIcon}
         </Pressable>
       ) : (

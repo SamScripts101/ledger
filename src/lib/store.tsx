@@ -77,11 +77,50 @@ interface StoreContextValue {
   renameBook: (id: string, name: string) => void;
   /** Delete a closed budget and everything in it. */
   deleteBook: (id: string) => void;
+  /** Budget the app opens to; undefined = the last one used. */
+  setDefaultBook: (id: string | undefined) => void;
+  /** Start next month now (closing out the current one early), or undo that. */
+  startNextMonthEarly: () => void;
+  undoEarlyStart: () => void;
   /** Saved address for "Email me"; empty string clears it. */
   setEmail: (email: string) => void;
   /** Finish the welcome questions for a new user. */
   completeOnboarding: (start: number, email?: string) => void;
   resetAll: () => void;
+}
+
+/** Package the open budget so it can be stored with the closed ones. */
+function closeBook(s: Store): Book {
+  return {
+    id: s.bookId ?? MAIN_BOOK_ID,
+    name: s.bookName ?? 'Main',
+    startDefaults: s.startDefaults,
+    starts: s.starts,
+    entries: s.entries,
+  };
+}
+
+/** Open another budget: the current one is closed and the target's data moves into the Store's fields. */
+function openBook(s: Store, id: string): Store {
+  const activeId = s.bookId ?? MAIN_BOOK_ID;
+  if (id === activeId) return s;
+  const target = (s.otherBooks ?? []).find((b) => b.id === id);
+  if (!target) return s;
+  return {
+    ...s,
+    bookId: target.id,
+    bookName: target.name,
+    startDefaults: target.startDefaults,
+    starts: target.starts,
+    entries: target.entries,
+    otherBooks: [...(s.otherBooks ?? []).filter((b) => b.id !== id), closeBook(s)],
+    bookOrder: s.bookOrder ?? [activeId, ...(s.otherBooks ?? []).map((b) => b.id)],
+  };
+}
+
+function isoToday(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
@@ -98,7 +137,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (raw) {
           const saved = JSON.parse(raw) as Store;
           // Data saved before the welcome flow existed belongs to someone already using the app.
-          setStore({ ...saved, onboarded: saved.onboarded ?? true });
+          const ready = { ...saved, onboarded: saved.onboarded ?? true };
+          // The app always opens on the default budget: Main unless another was chosen in Settings.
+          setStore(openBook(ready, ready.defaultBookId ?? MAIN_BOOK_ID));
         } else {
           const legacy = await AsyncStorage.getItem(LEGACY_STORAGE_KEY);
           if (legacy) setStore(migrateV1(JSON.parse(legacy)));
@@ -255,29 +296,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const switchBook = useCallback((id: string) => {
-    setStore((s) => {
-      const activeId = s.bookId ?? MAIN_BOOK_ID;
-      if (id === activeId) return s;
-      const target = (s.otherBooks ?? []).find((b) => b.id === id);
-      if (!target) return s;
-      const closing: Book = {
-        id: activeId,
-        name: s.bookName ?? 'Main',
-        startDefaults: s.startDefaults,
-        starts: s.starts,
-        entries: s.entries,
-      };
-      return {
-        ...s,
-        bookId: target.id,
-        bookName: target.name,
-        startDefaults: target.startDefaults,
-        starts: target.starts,
-        entries: target.entries,
-        otherBooks: [...(s.otherBooks ?? []).filter((b) => b.id !== id), closing],
-        bookOrder: s.bookOrder ?? [activeId, ...(s.otherBooks ?? []).map((b) => b.id)],
-      };
-    });
+    setStore((s) => openBook(s, id));
   }, []);
 
   const addBook = useCallback((name: string, start: number) => {
@@ -286,13 +305,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setStore((s) => {
       const activeId = s.bookId ?? MAIN_BOOK_ID;
       const id = `b${Date.now().toString(36)}`;
-      const closing: Book = {
-        id: activeId,
-        name: s.bookName ?? 'Main',
-        startDefaults: s.startDefaults,
-        starts: s.starts,
-        entries: s.entries,
-      };
       const order = s.bookOrder ?? [activeId, ...(s.otherBooks ?? []).map((b) => b.id)];
       return {
         ...s,
@@ -301,9 +313,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         startDefaults: [{ from: 0, amount: start }],
         starts: {},
         entries: {},
-        otherBooks: [...(s.otherBooks ?? []), closing],
+        otherBooks: [...(s.otherBooks ?? []), closeBook(s)],
         bookOrder: [...order, id],
       };
+    });
+  }, []);
+
+  const setDefaultBook = useCallback((id: string | undefined) => {
+    setStore((s) => ({ ...s, defaultBookId: id }));
+  }, []);
+
+  const startNextMonthEarly = useCallback(() => {
+    setStore((s) => ({ ...s, earlyStart: { month: currentMonthIndex() + 1, since: isoToday() } }));
+  }, []);
+
+  const undoEarlyStart = useCallback(() => {
+    setStore((s) => {
+      const { earlyStart: _drop, ...rest } = s;
+      return rest;
     });
   }, []);
 
@@ -323,6 +350,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ...s,
         otherBooks: (s.otherBooks ?? []).filter((b) => b.id !== id),
         bookOrder: (s.bookOrder ?? []).filter((x) => x !== id),
+        defaultBookId: s.defaultBookId === id ? undefined : s.defaultBookId,
       };
     });
   }, []);
@@ -371,6 +399,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       addBook,
       renameBook,
       deleteBook,
+      setDefaultBook,
+      startNextMonthEarly,
+      undoEarlyStart,
       setEmail,
       completeOnboarding,
       resetAll,
@@ -397,6 +428,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       addBook,
       renameBook,
       deleteBook,
+      setDefaultBook,
+      startNextMonthEarly,
+      undoEarlyStart,
       setEmail,
       completeOnboarding,
       resetAll,

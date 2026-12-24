@@ -2,13 +2,13 @@ import { Feather } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { bookList, parseAmount } from '@/lib/logic';
+import { bookList, MAIN_BOOK_ID, parseAmount } from '@/lib/logic';
 import { useStore } from '@/lib/store';
 import { colors, fonts } from '@/lib/theme';
 
 /** Settings card: create, rename, open and delete budgets. */
 export function BooksCard() {
-  const { store, addBook, renameBook, deleteBook, switchBook } = useStore();
+  const { store, addBook, renameBook, deleteBook, switchBook, setDefaultBook } = useStore();
   const books = bookList(store);
   const [name, setName] = useState('');
   const [start, setStart] = useState('');
@@ -45,6 +45,22 @@ export function BooksCard() {
           onDelete={books.length > 1 && !b.active ? () => confirmDelete(b.id, b.name) : undefined}
         />
       ))}
+
+      {books.length > 1 && (
+        <View style={styles.opensOn}>
+          <Text style={styles.opensLabel}>App opens on</Text>
+          <View style={styles.opensChips}>
+            {books.map((b) => {
+              const on = (store.defaultBookId ?? MAIN_BOOK_ID) === b.id;
+              return (
+                <Pressable key={b.id} onPress={() => setDefaultBook(b.id)} style={[styles.opensChip, on && styles.opensChipOn]}>
+                  <Text style={[styles.opensChipText, on && styles.opensChipTextOn]}>{b.name}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      )}
 
       <View style={styles.addRow}>
         <TextInput
@@ -180,6 +196,36 @@ const styles = StyleSheet.create({
     height: 32,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  opensOn: {
+    marginTop: 12,
+    gap: 6,
+  },
+  opensLabel: {
+    fontSize: 12.5,
+    color: colors.muted60,
+  },
+  opensChips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  opensChip: {
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    backgroundColor: colors.fill,
+  },
+  opensChipOn: {
+    backgroundColor: colors.ink,
+  },
+  opensChipText: {
+    fontFamily: fonts.sans500,
+    fontSize: 13,
+    color: colors.ink,
+  },
+  opensChipTextOn: {
+    color: colors.inkOnDark,
   },
   addRow: {
     flexDirection: 'row',

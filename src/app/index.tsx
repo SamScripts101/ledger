@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, StatusBar, StyleSheet, View } from 'react-native';
 
 import { TabBar, TabId } from '@/components/ledger/tab-bar';
+import { activeMonthIndex } from '@/lib/logic';
 import { useStore } from '@/lib/store';
 import { colors } from '@/lib/theme';
 import { LedgerScreen } from '@/screens/ledger-screen';
@@ -18,6 +19,12 @@ export default function App() {
   const [m, setM] = useState(now.getMonth());
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { store, hydrated } = useStore();
+  const active = hydrated ? activeMonthIndex(store) : 0;
+  useEffect(() => {
+    if (!active) return;
+    setY(Math.floor(active / 12));
+    setM(active % 12);
+  }, [active]);
 
   function shiftMonth(delta: number) {
     setM((prevM) => {
@@ -54,8 +61,8 @@ export default function App() {
         <QuickAddScreen
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenLedger={() => {
-            setY(now.getFullYear());
-            setM(now.getMonth());
+            setY(Math.floor(active / 12));
+            setM(active % 12);
             setTab('ledger');
           }}
         />

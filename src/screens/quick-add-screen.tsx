@@ -7,7 +7,7 @@ import { BookSwitcher } from '@/components/ledger/book-switcher';
 import { ConfirmFlash, type FlashInfo } from '@/components/ledger/confirm-flash';
 import { DateChip } from '@/components/ledger/date-chip';
 import { PayPicker } from '@/components/ledger/pay-picker';
-import { bookLabel, bookList, entriesFor, fmt, isoDate, shortDate, monthIndex, MONTHS, monthStats, startFor } from '@/lib/logic';
+import { activeMonth, bookLabel, bookList, entriesFor, isEarlyStart, fmt, isoDate, shortDate, monthIndex, MONTHS, monthStats, startFor } from '@/lib/logic';
 import { useStore } from '@/lib/store';
 import { colors, fonts } from '@/lib/theme';
 
@@ -52,9 +52,9 @@ interface QuickAddScreenProps {
 export function QuickAddScreen({ onOpenLedger, onOpenSettings }: QuickAddScreenProps) {
   const { store, addEntry, removeEntry, setLastPay } = useStore();
   const insets = useSafeAreaInsets();
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = now.getMonth();
+  // New entries go to the active month: this month, or next month if it was started early.
+  const { y, m } = activeMonth(store);
+  const early = isEarlyStart(store);
 
   const [raw, setRaw] = useState('');
   const [incoming, setIncoming] = useState(false);
@@ -110,10 +110,10 @@ export function QuickAddScreen({ onOpenLedger, onOpenSettings }: QuickAddScreenP
     const amt = incoming ? -value : value;
     const text = description.trim() || '—';
     const id = store.nextId;
-    // The entry goes into the month of its date (today unless changed).
+    // Dated today: the active month (next month, if started early). Another date: that date's month.
     const [dy, dm] = date.split('-').map(Number);
-    const ey = dy || y;
-    const em = dm ? dm - 1 : m;
+    const ey = date === isoDate() ? y : dy || y;
+    const em = date === isoDate() ? m : dm ? dm - 1 : m;
     addEntry(ey, em, { amt, note: text, date, ...(followUp ? { ex: true } : {}), ...(pay ? { pay } : {}) });
     setLastPay(pay);
     setSaved({
@@ -179,6 +179,7 @@ export function QuickAddScreen({ onOpenLedger, onOpenSettings }: QuickAddScreenP
         <View>
           <Text style={styles.month}>
             {MONTHS[m]} {y}
+            {early ? ' · started early' : ''}
           </Text>
           <Text style={[styles.left, left < 0 && { color: colors.red }]}>{fmt(left, store.currency)} left</Text>
         </View>

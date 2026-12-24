@@ -8,6 +8,7 @@ import { buildXlsx, xlsxFilename } from '@/lib/xlsx';
 import { bookLabel, currentDefaultStart, currentMonthIndex, hasStartOverride, MONTHS } from '@/lib/logic';
 import { BooksCard } from '@/components/ledger/books-card';
 import { ImportCard } from '@/components/ledger/import-card';
+import { MonthCard } from '@/components/ledger/month-card';
 import { PayMethodsCard } from '@/components/ledger/pay-methods-card';
 import { useStore } from '@/lib/store';
 import { colors, fonts } from '@/lib/theme';
@@ -57,12 +58,14 @@ export function SettingsScreen({ visible, y, m, onClose }: SettingsScreenProps) 
       <View style={styles.container}>
         <View style={[styles.header, { paddingTop: insets.top + 14 }]}>
           <Text style={styles.headerTitle}>Settings</Text>
-          <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={8}>
+          <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={8} accessibilityLabel="Close settings">
             <Feather name="x" size={18} color={colors.ink} />
           </Pressable>
         </View>
 
         <ScrollView contentContainerStyle={styles.scrollContent}>
+          <MonthCard />
+
           <BooksCard />
 
           <View style={styles.card}>
