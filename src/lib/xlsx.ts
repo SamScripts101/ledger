@@ -2,7 +2,7 @@
 // account and a filterable entries table, plus a Follow-ups sheet. Follow-ups sit in their own
 // column, so the main Amount total never includes them.
 
-import { bookLabel, entriesFor, MONTHS, monthIndex, SHORT, startFor } from './logic';
+import { bookList, entriesFor, MAIN_BOOK_ID, MONTHS, monthIndex, SHORT, startFor } from './logic';
 import type { Store } from './types';
 import { makeZip } from './zip';
 
@@ -201,9 +201,9 @@ function collect(store: Store, opts: XlsxOptions): { rows: Row[]; months: [numbe
   return { rows, months };
 }
 
-export function xlsxFilename(store: Store, opts: { scope: XlsxScope; y: number; m: number }): string {
-  const book = bookLabel(store);
-  const slug = book ? '-' + book.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : '';
+/** Every budget is in the one file, so the name doesn't single one out. */
+export function xlsxFilename(_store: Store, opts: { scope: XlsxScope; y: number; m: number }): string {
+  const slug = '';
   if (opts.scope === 'all') return `ledger${slug}-everything.xlsx`;
   if (opts.scope === 'year') return `ledger${slug}-${opts.y}.xlsx`;
   return `ledger${slug}-${SHORT[opts.m].toLowerCase()}-${opts.y}.xlsx`;
@@ -211,8 +211,78 @@ export function xlsxFilename(store: Store, opts: { scope: XlsxScope; y: number; 
 
 // ---------------- workbook ----------------
 
+/** The store as seen from one budget: that budget's balances and entries, everything else shared. */
+function viewOf(store: Store, id: string): Store {
+  if (id === (store.bookId ?? MAIN_BOOK_ID)) return store;
+  const b = (store.otherBooks ?? []).find((x) => x.id === id)!;
+  return { ...store, bookId: b.id, bookName: b.name, startDefaults: b.startDefaults, starts: b.starts, entries: b.entries };
+}
+
+/** Excel tab names: at most 31 characters, none of : \ / ? * [ ], and no repeats. */
+function tabName(text: string, taken: Set<string>): string {
+  const base = text.replace(/[:\\/?*\[\]]/g, ' ').replace(/^'+|'+$/g, '').trim().slice(0, 31) || 'Budget';
+  let name = base;
+  for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${base.slice(0, 28)} ${i}`;
+  taken.add(name.toLowerCase());
+  return name;
+}
+
+/**
+ * One workbook for every budget. With a single budget the tabs are "Ledger" and "Follow-ups";
+ * with more, each budget gets a tab named after it plus "<name> follow-ups", in the app's budget order.
+ */
 export function buildXlsx(store: Store, opts: XlsxOptions, now = new Date()): Uint8Array {
   const S = new Styles(store.currency);
+  const books = bookList(store);
+  const taken = new Set<string>();
+  const sheets: { name: string; xml: string; filter?: string }[] = [];
+  for (const b of books) {
+    const single = books.length === 1;
+    const ledgerName = tabName(single ? 'Ledger' : b.name, taken);
+    const fuName = tabName(single ? 'Follow-ups' : `${b.name.slice(0, 20)} follow-ups`, taken);
+    const built = buildBook(viewOf(store, b.id), opts, now, S, ledgerName, fuName);
+    sheets.push({ name: ledgerName, xml: built.ledger, filter: built.filter });
+    sheets.push({ name: fuName, xml: built.followUps });
+  }
+
+  const enc = new TextEncoder();
+  const attr = (t: string) => esc(t).replace(/"/g, '&quot;');
+  const quoted = (t: string) => `'${t.replace(/'/g, "''")}'`;
+  const overrides = sheets
+    .map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`)
+    .join('');
+  const sheetTags = sheets.map((sh, i) => `<sheet name="${attr(sh.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('');
+  const names = sheets
+    .map((sh, i) => (sh.filter ? `<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">${esc(quoted(sh.name))}!${sh.filter}</definedName>` : ''))
+    .join('');
+  const rels = sheets
+    .map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`)
+    .join('');
+  const files: [string, string][] = [
+    [
+      '[Content_Types].xml',
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${overrides}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
+    ],
+    [
+      '_rels/.rels',
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    ],
+    [
+      'xl/workbook.xml',
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets>${sheetTags}</sheets><definedNames>${names}</definedNames><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`,
+    ],
+    [
+      'xl/_rels/workbook.xml.rels',
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
+    ],
+    ...sheets.map((sh, i): [string, string] => [`xl/worksheets/sheet${i + 1}.xml`, sh.xml]),
+    ['xl/styles.xml', S.xml()],
+  ];
+  return makeZip(files.map(([name, xml]) => ({ name, data: enc.encode(xml) })));
+}
+
+/** The Ledger and Follow-ups tabs for one budget. */
+function buildBook(store: Store, opts: XlsxOptions, now: Date, S: Styles, ledgerName: string, fuName: string): { ledger: string; followUps: string; filter: string } {
   const { rows, months } = collect(store, opts);
   const day = rows.filter((r) => !r.ex);
   const fus = rows.filter((r) => r.ex);
@@ -225,7 +295,7 @@ export function buildXlsx(store: Store, opts: XlsxOptions, now = new Date()): Ui
   const startTotal = months.reduce((t, [y, m]) => t + startFor(store, y, m), 0);
 
   // ---- Ledger sheet ----
-  const ws = new Sheet('Ledger');
+  const ws = new Sheet(ledgerName);
   ws.widths = [11, 13, 36, 16, 14, 13, 3, 18, 13, 13];
   const lastCol = 9; // J
   const band = (row: number, text: string, size: number, bold: boolean, color: string, h: number, title = false) => {
@@ -234,7 +304,7 @@ export function buildXlsx(store: Store, opts: XlsxOptions, now = new Date()): Ui
       ws.set(row, c, c === 0 ? text : null, S.get({ fill: T.band, font: { size, bold, color, name: title ? TITLE_FONT : FONT }, vcenter: true, indent: 1 }));
     ws.height(row, h);
   };
-  band(1, `Ledger · ${period}`, 20, true, T.bandText, 36, true);
+  band(1, `${ledgerName === 'Ledger' ? 'Ledger' : store.bookName ?? 'Main'} · ${period}`, 20, true, T.bandText, 36, true);
   band(2, `${budget} · ${exported}`, 10, false, T.bandSub, 20);
   for (let c = 0; c <= lastCol; c++) ws.set(3, c, null, S.get({ fill: T.strip[c % 2] }));
   ws.height(3, 6);
@@ -337,11 +407,11 @@ export function buildXlsx(store: Store, opts: XlsxOptions, now = new Date()): Ui
   ws.filter = `A${head}:F${last}`;
 
   // ---- Follow-ups sheet ----
-  const fs = new Sheet('Follow-ups');
+  const fs = new Sheet(fuName);
   fs.widths = [11, 13, 36, 16];
   fs.merge('A1:D1');
   for (let c = 0; c <= 3; c++)
-    fs.set(1, c, c === 0 ? `Follow-ups · ${period}` : null, S.get({ fill: T.fuFill, font: { size: 16, bold: true, color: T.fuText, name: TITLE_FONT }, vcenter: true, indent: 1 }));
+    fs.set(1, c, c === 0 ? `${ledgerName === 'Ledger' ? 'Follow-ups' : `${store.bookName ?? 'Main'} follow-ups`} · ${period}` : null, S.get({ fill: T.fuFill, font: { size: 16, bold: true, color: T.fuText, name: TITLE_FONT }, vcenter: true, indent: 1 }));
   fs.height(1, 30);
   fs.set(2, 0, 'Held for follow-up. Not counted in your balance.', S.get({ font: { size: 9, italic: true, color: T.muted } }));
   ['Date', 'Amount', 'Description', 'Paid with'].forEach((h, c) =>
@@ -366,28 +436,5 @@ export function buildXlsx(store: Store, opts: XlsxOptions, now = new Date()): Ui
   tot(fl + 1, 'Money in', fuIn, `-SUMIFS(${rng},${rng},"<0")`, T.green);
   tot(fl + 2, 'Net', fuSpent - fuIn, `B${fl}-B${fl + 1}`, T.fuText);
 
-  // ---- package ----
-  const enc = new TextEncoder();
-  const files: [string, string][] = [
-    [
-      '[Content_Types].xml',
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
-    ],
-    [
-      '_rels/.rels',
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
-    ],
-    [
-      'xl/workbook.xml',
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView/></bookViews><sheets><sheet name="Ledger" sheetId="1" r:id="rId1"/><sheet name="Follow-ups" sheetId="2" r:id="rId2"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">Ledger!$A$${head}:$F$${last}</definedName></definedNames><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`,
-    ],
-    [
-      'xl/_rels/workbook.xml.rels',
-      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
-    ],
-    ['xl/worksheets/sheet1.xml', ws.xml()],
-    ['xl/worksheets/sheet2.xml', fs.xml()],
-    ['xl/styles.xml', S.xml()],
-  ];
-  return makeZip(files.map(([name, xml]) => ({ name, data: enc.encode(xml) })));
+  return { ledger: ws.xml(), followUps: fs.xml(), filter: `$A$${head}:$F$${last}` };
 }

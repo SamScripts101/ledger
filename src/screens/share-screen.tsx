@@ -79,7 +79,7 @@ export function ShareScreen({ y, m, onShiftMonth, onOpenSettings }: ShareScreenP
       const filename = xlsxFilename(store, { scope: range, y, m });
       const stats = range === 'year' ? null : monthStats(store, y, m);
       const label = range === 'year' ? String(y) : `${MONTHS[m]} ${y}`;
-      const subject = `Ledger summary — ${bookLabel(store) ? `${bookLabel(store)} · ` : ''}${label}`;
+      const subject = `Ledger summary — ${label}`;
       const totals = stats
         ? `${label} summary\n\n${fmt(stats.net, store.currency)} net (${fmt(stats.out, store.currency)} out · ${fmt(stats.inn, store.currency)} in)`
         : `${label} summary.`;
