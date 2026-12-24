@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { BalanceCard } from '@/components/ledger/balance-card';
+import { ConfirmFlash, type FlashInfo } from '@/components/ledger/confirm-flash';
 import { DateChip } from '@/components/ledger/date-chip';
 import { payColor, PayTag } from '@/components/ledger/pay-picker';
 import { EntryRow } from '@/components/ledger/entry-row';
 import { BookSwitcher } from '@/components/ledger/book-switcher';
 import { Header } from '@/components/ledger/header';
-import { defaultDateFor, entriesFor, fmt, monthBounds, shortDate, hasStartOverride, MONTHS, parseAmount, startFor } from '@/lib/logic';
+import { bookLabel, defaultDateFor, isoDate, entriesFor, fmt, monthBounds, shortDate, hasStartOverride, MONTHS, parseAmount, startFor } from '@/lib/logic';
 import { useStore } from '@/lib/store';
 import type { Entry } from '@/lib/types';
 import { colors, fonts } from '@/lib/theme';
@@ -29,6 +30,7 @@ export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
   const [pay, setPay] = useState<string | undefined>(store.lastPay);
   const [date, setDate] = useState<string | undefined>(defaultDateFor(y, m));
   const bounds = monthBounds(y, m);
+  const [flash, setFlash] = useState<(FlashInfo & { id: number }) | null>(null);
   const methods = store.payMethods ?? [];
 
   const all = entriesFor(store, y, m);
@@ -69,8 +71,20 @@ export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
     const fields = { amt, note: note.trim() || '—', ex: exception, pay, date };
     if (editingId != null) updateEntry(y, m, editingId, fields);
     else {
+      const id = store.nextId;
       addEntry(y, m, { amt: fields.amt, note: fields.note, ...(exception ? { ex: true } : {}), ...(pay ? { pay } : {}), ...(date ? { date } : {}) });
       setLastPay(pay);
+      setFlash({
+        id,
+        key: id,
+        kind: amt < 0 ? 'received' : 'paid',
+        amount: fmt(Math.abs(amt), store.currency),
+        note: fields.note !== '—' ? fields.note : undefined,
+        pay,
+        when: date && date !== isoDate() ? shortDate(date) : undefined,
+        followUp: exception,
+        budget: bookLabel(store),
+      });
     }
     clearDraft();
   }
@@ -238,6 +252,16 @@ export function LedgerScreen({ y, m, onShiftMonth }: LedgerScreenProps) {
           </View>
         </View>
       </View>
+      {flash && (
+        <ConfirmFlash
+          info={flash}
+          onUndo={() => {
+            removeEntry(y, m, flash.id);
+            setFlash(null);
+          }}
+          onDone={() => setFlash(null)}
+        />
+      )}
     </View>
   );
 }

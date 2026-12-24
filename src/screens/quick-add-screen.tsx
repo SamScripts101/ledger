@@ -4,9 +4,10 @@ import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-na
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BookSwitcher } from '@/components/ledger/book-switcher';
+import { ConfirmFlash, type FlashInfo } from '@/components/ledger/confirm-flash';
 import { DateChip } from '@/components/ledger/date-chip';
 import { PayPicker } from '@/components/ledger/pay-picker';
-import { bookList, entriesFor, fmt, isoDate, shortDate, monthIndex, MONTHS, monthStats, startFor } from '@/lib/logic';
+import { bookLabel, bookList, entriesFor, fmt, isoDate, shortDate, monthIndex, MONTHS, monthStats, startFor } from '@/lib/logic';
 import { useStore } from '@/lib/store';
 import { colors, fonts } from '@/lib/theme';
 
@@ -62,7 +63,7 @@ export function QuickAddScreen({ onOpenLedger, onOpenSettings }: QuickAddScreenP
   const [date, setDate] = useState<string>(isoDate());
   const [step, setStep] = useState<'amount' | 'note'>('amount');
   const [note, setNote] = useState('');
-  const [saved, setSaved] = useState<{ id: number; y: number; m: number; label: string } | null>(null);
+  const [saved, setSaved] = useState<{ id: number; y: number; m: number; flash: FlashInfo } | null>(null);
   const noteRef = useRef<TextInput>(null);
   // The budget switcher adds a row at the top; floating pieces move down to match.
   const shift = bookList(store).length > 1 ? 48 : 0;
@@ -115,7 +116,21 @@ export function QuickAddScreen({ onOpenLedger, onOpenSettings }: QuickAddScreenP
     const em = dm ? dm - 1 : m;
     addEntry(ey, em, { amt, note: text, date, ...(followUp ? { ex: true } : {}), ...(pay ? { pay } : {}) });
     setLastPay(pay);
-    setSaved({ id, y: ey, m: em, label: `${incoming ? 'Added' : 'Spent'} ${fmt(Math.abs(amt), store.currency)}${text !== '—' ? ` · ${text}` : ''}${pay ? ` · ${pay}` : ''}${date !== isoDate() ? ` · ${shortDate(date)}` : ''}` });
+    setSaved({
+      id,
+      y: ey,
+      m: em,
+      flash: {
+        key: id,
+        kind: incoming ? 'received' : 'paid',
+        amount: fmt(Math.abs(amt), store.currency),
+        note: text !== '—' ? text : undefined,
+        pay,
+        when: date !== isoDate() ? shortDate(date) : undefined,
+        followUp,
+        budget: bookLabel(store),
+      },
+    });
     setRaw('');
     setNote('');
     setIncoming(false);
@@ -136,12 +151,6 @@ export function QuickAddScreen({ onOpenLedger, onOpenSettings }: QuickAddScreenP
     setSaved(null);
   }, [store.bookId]);
 
-  // The "Saved" bar fades after a few seconds.
-  useEffect(() => {
-    if (!saved) return;
-    const t = setTimeout(() => setSaved(null), 4000);
-    return () => clearTimeout(t);
-  }, [saved]);
 
   // On a computer, the number keys and Enter work too.
   useEffect(() => {
@@ -284,17 +293,7 @@ export function QuickAddScreen({ onOpenLedger, onOpenSettings }: QuickAddScreenP
         />
       </View>
 
-      {saved && (
-        <View style={[styles.toast, { top: insets.top + 84 + shift }]}>
-          <Feather name="check" size={15} color={colors.greenLight} />
-          <Text style={styles.toastText} numberOfLines={1}>
-            {saved.label}
-          </Text>
-          <Pressable onPress={undo} hitSlop={8}>
-            <Text style={styles.toastUndo}>Undo</Text>
-          </Pressable>
-        </View>
-      )}
+      {saved && <ConfirmFlash info={saved.flash} onUndo={undo} onDone={() => setSaved(null)} />}
     </View>
   );
 }
